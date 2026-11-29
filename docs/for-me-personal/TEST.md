@@ -19,8 +19,8 @@ Ada beberapa versi DevMap yang dapat diuji:
 
 ```bash
 cd packages/cli
-node --import tsx --test test/operations.test.ts   # 14 test
-pnpm test                                          # seluruh suite + typecheck (606 pass)
+node --import tsx --test test/operations.test.ts   # 15 test
+pnpm test                                          # seluruh suite + typecheck (607 pass)
 pnpm build && node test/mcp-smoke.mjs              # "MCP smoke test passed (9 tools)."
 cd ../.. && pnpm test:package-e2e
 ```

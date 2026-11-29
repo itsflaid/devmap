@@ -639,6 +639,27 @@ test("index.json sends agents to the operation map and keeps the feature maps", 
   });
 });
 
+test("a file that only mentions Nest middleware is not reported", async () => {
+  await withMap({
+    "package.json": pkg({}),
+    "src/notes.ts": lines(
+      'export const words = ["MiddlewareConsumer", ".forRoutes("];',
+      "export const guard = { provide: APP_GUARD };"
+    ),
+    "src/app.module.ts": lines(
+      'import { MiddlewareConsumer, Module } from "@nestjs/common";',
+      "@Module({})",
+      "export class AppModule {",
+      '  configure(consumer: MiddlewareConsumer) { consumer.apply(log).forRoutes("*"); }',
+      "}"
+    )
+  }, (_map, operations) => {
+    assert.deepEqual(operations.notes, [
+      "src/app.module.ts applies middleware to some routes; it is not in the cards."
+    ]);
+  });
+});
+
 test("client paths match the route with the most literal segments", () => {
   assert.equal(matchRoute(["api", "users", "*"], "/api/users/:id"), 2);
   assert.equal(matchRoute(["api", "users", "me"], "/api/users/me"), 3);

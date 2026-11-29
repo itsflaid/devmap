@@ -212,8 +212,10 @@ function projectNotes(files: ScannedFile[]): string[] {
     places.has(file.path) && /\bNextRequest\b|next\/server|\bmatcher\b/.test(file.content));
   const hooks = sources.filter((file) =>
     /(?:^|\/)src\/hooks\.server\.[jt]s$/.test(file.path) && /\bhandle\b/.test(file.content));
-  const globalGuards = sources.filter((file) => /\bprovide\s*:\s*APP_GUARD\b/.test(file.content));
-  const consumers = sources.filter((file) =>
+  // Code that only mentions these names, such as this file, is not a Nest module.
+  const nest = sources.filter((file) => /\bfrom\s*["']@nestjs\/(?:common|core)["']/.test(file.content));
+  const globalGuards = nest.filter((file) => /\bprovide\s*:\s*APP_GUARD\b/.test(file.content));
+  const consumers = nest.filter((file) =>
     file.content.includes("MiddlewareConsumer") && file.content.includes(".forRoutes("));
 
   return [

@@ -82,12 +82,14 @@ test("server lists tools; only devmap_analyze is not read-only", async () => {
     const names = tools.map((tool) => tool.name).sort();
     assert.deepEqual(names, [
       "devmap_analyze",
+      "devmap_data",
       "devmap_find",
       "devmap_flow",
       "devmap_impact",
       "devmap_map",
       "devmap_overview",
-      "devmap_routes"
+      "devmap_routes",
+      "devmap_trace"
     ]);
     for (const tool of tools) {
       // devmap_analyze is the only tool allowed to write (inside .devmap/ only).
@@ -119,6 +121,33 @@ test("devmap_overview returns project facts, features, and snapshot freshness", 
     assert.equal(typeof data.snapshot.generatedAt, "string");
     assert.equal(data.snapshot.stale, false);
     assert.ok(Array.isArray(data.nextSteps));
+  } finally {
+    await close();
+    await rm(projectRoot, { recursive: true, force: true });
+  }
+});
+
+test("devmap_trace and devmap_data answer in text with snapshot freshness", async () => {
+  const projectRoot = await projectFromFixture(nextFixture);
+  const { client, close } = await connect(projectRoot);
+  const text = async (name: string, args: Record<string, unknown>) => {
+    const result = (await client.callTool({ name, arguments: args })) as ToolResult;
+    assert.notEqual(result.isError, true, result.content[0]!.text);
+    return result.content[0]!.text;
+  };
+
+  try {
+    const traced = await text("devmap_trace", { target: "/api/session" });
+    assert.match(traced, /^GET \/api\/session\n {2}file {5}app\/api\/session\/route\.ts:3/);
+    assert.match(traced, /snapshot\.stale: false/);
+    assert.match(await text("devmap_trace", {}), /operations\n {2}/);
+    assert.match(await text("devmap_data", {}), /snapshot\.stale: false/);
+
+    const missing = await callTool(client, "devmap_trace", { target: "/api/none" });
+    assert.equal(missing.isError, true);
+    assert.match(missing.data.error, /No operation matches/);
+    const unknown = await callTool(client, "devmap_data", { model: "Nothing" });
+    assert.equal(unknown.isError, true);
   } finally {
     await close();
     await rm(projectRoot, { recursive: true, force: true });
@@ -235,7 +264,7 @@ test("tools return a structured, actionable error when there is no snapshot", as
   const { client, close } = await connect(projectRoot);
 
   try {
-    for (const name of ["devmap_overview", "devmap_map", "devmap_flow", "devmap_routes"]) {
+    for (const name of ["devmap_overview", "devmap_trace", "devmap_data", "devmap_map", "devmap_flow", "devmap_routes"]) {
       const { isError, data } = await callTool(client, name);
       assert.equal(isError, true, name);
       assert.match(data.error, /No DevMap snapshot/);
@@ -395,7 +424,7 @@ test("devmap mcp over stdio keeps stdout protocol-clean and answers real request
 
     await client.connect(transport);
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 7);
+    assert.equal(tools.length, 9);
 
     const overview = await callTool(client, "devmap_overview");
     assert.equal(overview.isError, false);

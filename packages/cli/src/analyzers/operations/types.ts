@@ -1,0 +1,75 @@
+/**
+ * The operation map: one card per thing that can be triggered, with the facts
+ * static analysis can point at. Absence of a fact is not proof of absence, so
+ * every card also says where reading stopped (`gaps`).
+ */
+
+export type OperationKind = "endpoint" | "procedure" | "page" | "action";
+
+export type DataAccess = {
+  model: string;
+  /** Client method as written: `findMany`, `insert`, `upsert`. */
+  operation: string;
+  access: "read" | "write";
+  file: string;
+  line: number;
+  /**
+   * Keys of a literal filter, relation keys dotted: `["id", "collection.userId"]`.
+   * Empty means a Prisma query without `where`; absent means no filter was read.
+   */
+  filter?: string[];
+  /** The filter, or part of it, is built at runtime, so its keys are unknown. */
+  dynamicFilter?: boolean;
+  /** The handler's own callee that leads here; absent when the handler does it itself. */
+  via?: string;
+};
+
+/** A call that can turn the request away, or that reads the session. */
+export type Guard = {
+  name: string;
+  file?: string;
+  /** Statuses or error codes it can answer with; empty for a plain session read. */
+  errors: string[];
+};
+
+export type ProjectCall = { name: string; file: string };
+
+export type Operation = {
+  /** Unique within the map, e.g. `POST /api/users` or `action createUser (src/actions.ts)`. */
+  id: string;
+  kind: OperationKind;
+  method?: string;
+  /** URL path; the exported name for a server action. */
+  path: string;
+  file: string;
+  line?: number;
+  /** Higher-order functions, procedure bases and middleware around the handler. */
+  wrappers: string[];
+  guards: Guard[];
+  /** Functions of this project the handler calls itself. */
+  calls: ProjectCall[];
+  data: DataAccess[];
+  errors: string[];
+  /** Files that call this operation. */
+  callers: string[];
+  /** Pages whose imports reach one of the callers. */
+  screens: string[];
+  /** Pages only: ids of the operations their code calls. */
+  uses?: string[];
+  gaps: string[];
+};
+
+/** A helper most operations go through; its data access is listed once, here. */
+export type SharedHelper = {
+  name: string;
+  file: string;
+  usedBy: number;
+  data: DataAccess[];
+};
+
+export type OperationMap = {
+  operations: Operation[];
+  shared: SharedHelper[];
+  /** Project-wide checks that no single card shows, such as Next middleware. */
+  notes: string[];
+};

@@ -2,8 +2,9 @@ import { output, type Spinner } from "../../utils/output.js";
 import { hashContent } from "../../cache/fileHash.js";
 import { DEVMAP_VERSION } from "../../utils/packageMetadata.js";
 import { REASON_TAGS } from "./reasonTags.js";
+import { detectCoverageWarnings } from "./coverageWarnings.js";
 import { analyzeFiles } from "./analyzerRegistry.js";
-import { detectProjectMetadata, type ProjectMetadata } from "./projectMetadata.js";
+import { allFrameworks, detectProjectMetadata, type ProjectMetadata } from "./projectMetadata.js";
 import {
   detectDatabase, type DatabaseInfo,
   summarizeFrameworks, type Framework,
@@ -13,6 +14,7 @@ import {
 } from "../detectors/index.js";
 import {
   buildDependencyGraph, countReferences,
+  createImportResolver,
   detectEntryPoints,
   isArchitectureSource,
   isTestPath,
@@ -50,6 +52,7 @@ import {
   type DomainInferenceResult,
   type OwnershipPattern,
 } from "../inference/index.js";
+import { buildOperationMap, type OperationMap } from "../operations/index.js";
 import { compareText } from "../../utils/compare.js";
 
 export const SNAPSHOT_SCHEMA_VERSION = "1";
@@ -131,6 +134,8 @@ export type ProjectMap = {
   }>;
   routes: RouteInfo[];
   apiRoutes: RouteInfo[];
+  /** What each route and server action does; absent in older snapshots. */
+  operations?: OperationMap;
   externalServices: string[];
   database?: DatabaseInfo;
   features: FeatureInfo[];
@@ -228,6 +233,25 @@ export async function createProjectMap(
     );
     activeSpinner.succeed(`Detected ${features.length} features`);
 
+    activeSpinner = output.spinner("Mapping operations");
+    let operations: OperationMap | undefined;
+    const operationWarnings: string[] = [];
+    try {
+      operations = buildOperationMap({
+        files,
+        routes,
+        graph,
+        resolve: createImportResolver(files, aliasMappings),
+        prismaModels: entityGraph.source === "prisma" ? entityGraph.entityNames : []
+      });
+      activeSpinner.succeed(`Mapped ${operations.operations.length} operations`);
+    } catch (error) {
+      operationWarnings.push(
+        `The operation map could not be built: ${error instanceof Error ? error.message : String(error)}`
+      );
+      activeSpinner.succeed("Operation map skipped");
+    }
+
     // Domain inference sends structured metadata only; if it fails or is absent the static features stay complete.
     let domain: DomainInferenceResult | undefined;
     const domainWarnings: string[] = [];
@@ -310,6 +334,7 @@ export async function createProjectMap(
       criticalFiles,
       routes,
       apiRoutes: routes.filter((route) => route.kind === "api"),
+      ...(operations ? { operations } : {}),
       externalServices: detectExternalServices(files),
       ...(database ? { database } : {}),
       features,
@@ -322,7 +347,12 @@ export async function createProjectMap(
         recommendedPath: buildOnboardingPath(files, entryPoints, criticalFiles, fileIndex)
       },
       changeImpact: buildChangeImpact(fileIndex, features, flows, graph),
-      warnings: [...detectAnalysisWarnings(files, entryPoints, criticalFiles, features), ...domainWarnings],
+      warnings: [
+        ...detectAnalysisWarnings(files, entryPoints, criticalFiles, features),
+        ...detectCoverageWarnings(files, allFrameworks(project), routes),
+        ...operationWarnings,
+        ...domainWarnings
+      ],
       ...(graphDiagnostics.unresolvedAliases.length > 0 || graphDiagnostics.parserFallbacks.length > 0
         ? { diagnostics: graphDiagnostics }
         : {}),

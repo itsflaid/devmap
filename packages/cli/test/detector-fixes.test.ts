@@ -205,3 +205,38 @@ test("express mounts with middleware before the router still resolve", () => {
   const routes = detectRoutes(files, ["express"], graph);
   assert.deepEqual(routes.map((route) => `${route.path} ${route.methods?.join(",")}`), ["/orders GET"]);
 });
+
+test("express routers composed in one file keep the prefix the composition is mounted under", () => {
+  const files = [
+    fileOf("src/main.ts", [
+      'import express from "express";',
+      'import routes from "./routes";',
+      'import errorHandler from "./errors";',
+      "const app = express();",
+      "app.use(cors());",
+      "app.use(routes);",
+      "app.use(errorHandler);",
+      'app.get("/", () => {});'
+    ].join("\n")),
+    fileOf("src/routes.ts", [
+      'import { Router } from "express";',
+      'import tags from "./tags";',
+      'import users from "./users";',
+      "const api = Router()",
+      "  .use(tags)",
+      "  .use(users);",
+      'export default Router().use("/api", api);'
+    ].join("\n")),
+    fileOf("src/tags.ts", 'const router = Router();\nrouter.get("/tags", () => {});\nexport default router;\n'),
+    fileOf("src/users.ts", 'const router = Router();\nrouter.post("/users/login", () => {});\nexport default router;\n'),
+    fileOf("src/errors.ts", "export default function errorHandler() {}\n")
+  ];
+  const { graph } = buildDependencyGraph(files);
+  const routes = detectRoutes(files, ["express"], graph);
+
+  assert.deepEqual(routes.map((route) => `${route.path} ${route.methods?.join(",")} ${route.file}`), [
+    "/ GET src/main.ts",
+    "/api/tags GET src/tags.ts",
+    "/api/users/login POST src/users.ts"
+  ]);
+});

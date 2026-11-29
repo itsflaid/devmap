@@ -22,6 +22,7 @@ import {
   resolveRouterTarget,
   sortRoutes
 } from "./routeUtils.js";
+import { collectExpressMounts, type ExpressMount } from "./expressMounts.js";
 import { usesTrpc, detectTrpcRoutes } from "./trpcRouteDetector.js";
 import { compareText } from "../../utils/compare.js";
 
@@ -30,6 +31,8 @@ export type RouteInfo = {
   file: string;
   kind: "page" | "api";
   methods?: string[];
+  /** File declaring the handler, when `file` is where its router is mounted. */
+  handler?: string;
 };
 
 /**
@@ -302,14 +305,6 @@ const ROUTE_METHOD_PATTERN =
 // HTTP-client calls like stripe.get() while catching mounted routers.
 const MOUNTED_ROUTER_PATTERN =
   /\b(?:app|\w*[Rr]outer)\.(get|post|put|patch|delete|options|head)\(\s*["'`]([^"'`]+)["'`]/gi;
-// app.use("/api", router) plus middleware before the router
-// (app.use("/api", auth, limiter(), router)) and member access (api.router).
-// The mounting object may be any app/server/*Router, not just "app".
-const MOUNT_PATTERN =
-  /\b(?:app|server|\w*[Rr]outer)\.use\(\s*["'`]([^"'`]+)["'`]\s*,\s*(?:[\w.]+(?:\([^()]*\))?\s*,\s*)*(?:[\w]+\.)*(\w+)\s*\)/g;
-
-type ExpressMount = { prefix: string; identifier: string; file: string };
-
 const FASTIFY_ROUTE_PATTERN =
   /\b(?:fastify|app|server)\.(get|post|put|patch|delete|options|head)\(\s*["'`]([^"'`]+)["'`]/gi;
 // Object-style route declaration: app.route({ method: 'GET', url: '/users', ... })
@@ -509,7 +504,6 @@ function detectExpressRoutes(
   const byPath = new Map(eligibleFiles.map((file) => [file.path, file]));
 
   const directRoutes = new Map<string, RouteInfo[]>();
-  const mounts: ExpressMount[] = [];
 
   for (const file of eligibleFiles) {
     const methodsByPath = collectRouteMethods(file.content);
@@ -521,26 +515,25 @@ function detectExpressRoutes(
         methods
       })));
     }
-
-    MOUNT_PATTERN.lastIndex = 0;
-    let match = MOUNT_PATTERN.exec(file.content);
-    while (match) {
-      mounts.push({ prefix: match[1], identifier: match[2], file: file.path });
-      match = MOUNT_PATTERN.exec(file.content);
-    }
   }
 
-  const resolvedMounts = mounts.map((mount) => ({
-    mount,
-    target: resolveRouterTarget(
-      mount.identifier,
-      mount.file,
-      eligibleFiles,
-      byPath,
-      graph,
-      (file) => collectRouteMethods(file.content, MOUNTED_ROUTER_PATTERN).length > 0
-    )
-  }));
+  const hasRouterMethods = (file: ScannedFile) =>
+    collectRouteMethods(file.content, MOUNTED_ROUTER_PATTERN).length > 0;
+  const mounts = collectExpressMounts(files, eligibleFiles, graph);
+  const forwarding = new Set(mounts.map((mount) => mount.file));
+
+  const resolvedMounts = mounts.flatMap((mount) => {
+    const declared = mount.target ? byPath.get(mount.target) : undefined;
+    // Without a path, `.use(x)` is usually middleware; it counts only when x leads to routes.
+    if (mount.prefix === "") {
+      return declared && (hasRouterMethods(declared) || forwarding.has(declared.path))
+        ? [{ mount, target: declared }]
+        : [];
+    }
+    const target = declared
+      ?? resolveRouterTarget(mount.identifier, mount.file, eligibleFiles, byPath, graph, hasRouterMethods);
+    return [{ mount, target }];
+  });
 
   // A router can itself be mounted (app -> /api -> v1 router -> /users -> users
   // router), so a mount's effective prefix is the chain of mounts above its file.
@@ -560,7 +553,6 @@ function detectExpressRoutes(
     );
   };
 
-  const mountsByFile = new Set(mounts.map((mount) => mount.file));
   const mountedFiles = new Set<string>();
   for (const { mount, target } of resolvedMounts) {
     const subRoutes = target
@@ -574,13 +566,14 @@ function detectExpressRoutes(
         mountedFiles.add(target.path);
         for (const [subPath, methods] of subRoutes) {
           routes.push({
-            path: composeMountPath(base, subPath),
-            file: mount.file,
+            path: composeMountPath(base, subPath) || "/",
+            file: mount.direct ? mount.file : target.path,
             kind: "api",
-            methods
+            methods,
+            ...(mount.direct && target.path !== mount.file ? { handler: target.path } : {})
           });
         }
-      } else if (target && mountsByFile.has(target.path)) {
+      } else if (target && forwarding.has(target.path)) {
         // A router that only forwards to further routers: its children carry
         // the full prefix, so a bare USE entry would be noise.
         mountedFiles.add(target.path);

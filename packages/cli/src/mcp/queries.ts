@@ -67,6 +67,8 @@ export function buildOverview(snapshot: ProjectMap, limit = 10): OverviewResult 
     externalServices: snapshot.externalServices,
     recommendedPath: snapshot.onboarding.recommendedPath,
     nextSteps: [
+      "devmap_trace with a route, procedure or action to see what it checks, reads and writes",
+      "devmap_data with a model name to see every operation that reads or writes it",
       "devmap_map with a feature name to see its files and dependencies",
       "devmap_flow with a flow name to trace it end to end",
       "devmap_impact with a file path before changing it",

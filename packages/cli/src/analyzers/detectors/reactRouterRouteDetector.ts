@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import { ts } from "ts-morph";
 import type { ScannedFile } from "../analysis/index.js";
-import { parseSource, stringValue, unwrapExpression } from "./astUtils.js";
+import { parseSource, propertyKeyName, stringValue, unwrapExpression, walk } from "./astUtils.js";
 import { detectFlatFileRoutes, readRouteModule } from "./remixRouteDetector.js";
 import type { RouteInfo } from "./routeDetector.js";
 import { dropShadowedLayouts, joinRoutePaths, sortRoutes } from "./routeUtils.js";
@@ -17,12 +17,17 @@ import { dropShadowedLayouts, joinRoutePaths, sortRoutes } from "./routeUtils.js
  *     ...(await flatRoutes())            // file-name convention, see remixRouteDetector
  *   ] satisfies RouteConfig;
  *
+ * Projects migrated from Remix export `remixRoutesOptionAdapter()` instead and
+ * call `flatRoutes()` of `remix-flat-routes` inside it.
+ *
  * The array is a plain value, so it is read from the AST rather than matched
  * with regexes: nesting, `prefix()` and identifiers pointing at other arrays
  * all compose the way React Router composes them.
  */
 
 const ROUTES_MODULE = "@react-router/dev/routes";
+const ADAPTER_MODULE = "@react-router/remix-routes-option-adapter";
+const CONFIG_MODULES = [ROUTES_MODULE, ADAPTER_MODULE, "@react-router/fs-routes", "remix-flat-routes"];
 
 type RouteNode = {
   path: string;
@@ -37,12 +42,14 @@ type RouteNode = {
 
 type ParsedConfig = {
   nodes: RouteNode[];
-  usesFlatRoutes: boolean;
+  /** Folders, relative to the app folder, read by `flatRoutes()`. */
+  flatRouteDirs: string[];
 };
 
 export function detectReactRouterRoutes(files: ScannedFile[]): RouteInfo[] {
   const configs = files.filter((file) =>
-    /(^|\/)routes\.[cm]?[jt]s$/.test(file.path) && file.content.includes(ROUTES_MODULE)
+    /(^|\/)routes\.[cm]?[jt]s$/.test(file.path)
+    && CONFIG_MODULES.some((module) => file.content.includes(module))
   );
   const byPath = new Map(files.map((file) => [file.path, file]));
   const routes: RouteInfo[] = [];
@@ -75,8 +82,8 @@ export function detectReactRouterRoutes(files: ScannedFile[]): RouteInfo[] {
       ...(entry.methods ? { methods: entry.methods } : {})
     })));
 
-    if (parsed.usesFlatRoutes) {
-      routes.push(...detectFlatFileRoutes(files, appDir === "" ? "routes/" : `${appDir}/routes/`));
+    for (const dir of parsed.flatRouteDirs) {
+      routes.push(...detectFlatFileRoutes(files, `${posix.normalize(posix.join(appDir, dir))}/`));
     }
   }
 
@@ -100,7 +107,7 @@ function parseRouteConfig(file: ScannedFile): ParsedConfig {
   const helpers = new Map<string, string>();
   const variables = new Map<string, ts.Expression>();
   let defaultExport: ts.Expression | undefined;
-  let usesFlatRoutes = false;
+  const flatRouteDirs = new Set<string>();
 
   for (const statement of source.statements) {
     if (ts.isImportDeclaration(statement)) {
@@ -109,7 +116,7 @@ function parseRouteConfig(file: ScannedFile): ParsedConfig {
       if (bindings && ts.isNamedImports(bindings)) {
         for (const element of bindings.elements) {
           const imported = (element.propertyName ?? element.name).text;
-          if (module === ROUTES_MODULE) helpers.set(element.name.text, imported);
+          if (module === ROUTES_MODULE || module === ADAPTER_MODULE) helpers.set(element.name.text, imported);
           if (imported === "flatRoutes") helpers.set(element.name.text, "flatRoutes");
         }
       }
@@ -170,12 +177,54 @@ function parseRouteConfig(file: ScannedFile): ParsedConfig {
       case "prefix":
         return [{ path: stringValue(args[0]) ?? "", group: true, children: args[1] ? evaluate(args[1]) : [] }];
       case "flatRoutes":
-        usesFlatRoutes = true;
+        for (const dir of flatDirectories(args)) flatRouteDirs.add(dir);
+        return [];
+      case "remixRoutesOptionAdapter":
+        if (args[0]) {
+          walk(args[0], (child) => {
+            if (
+              ts.isCallExpression(child)
+              && ts.isIdentifier(child.expression)
+              && helpers.get(child.expression.text) === "flatRoutes"
+            ) {
+              evaluateHelper("flatRoutes", child.arguments);
+            }
+          });
+        }
         return [];
       default:
         return [];
     }
   };
 
-  return { nodes: defaultExport ? evaluate(defaultExport) : [], usesFlatRoutes };
+  const nodes = defaultExport ? evaluate(defaultExport) : [];
+  return { nodes, flatRouteDirs: [...flatRouteDirs] };
+}
+
+/**
+ * `flatRoutes("dir", defineRoutes)` and `flatRoutes(["a", "b"], ...)` from
+ * `remix-flat-routes`, `flatRoutes({ rootDirectory: "dir" })` from
+ * `@react-router/fs-routes`; both default to `routes`.
+ */
+function flatDirectories(args: readonly ts.Expression[]): string[] {
+  const first = args[0] ? unwrapExpression(args[0]) : undefined;
+  if (first && ts.isArrayLiteralExpression(first)) {
+    const dirs = first.elements.flatMap((element) => stringValue(element) ?? []);
+    if (dirs.length > 0) return dirs;
+  }
+  const literal = stringValue(first);
+  if (literal !== undefined) return [literal];
+
+  if (first && ts.isObjectLiteralExpression(first)) {
+    for (const property of first.properties) {
+      if (
+        ts.isPropertyAssignment(property)
+        && propertyKeyName(property.name) === "rootDirectory"
+      ) {
+        const dir = stringValue(property.initializer);
+        if (dir !== undefined) return [dir];
+      }
+    }
+  }
+  return ["routes"];
 }

@@ -1,0 +1,534 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { matchRoute } from "../src/analyzers/operations/clientCalls.js";
+import type { DataAccess, Operation, OperationMap } from "../src/analyzers/operations/index.js";
+import { findOperations } from "../src/analyzers/operations/query.js";
+import { createProjectMap, type ProjectMap } from "../src/analyzers/pipeline/projectMap.js";
+import { runData, runTrace } from "../src/commands/trace.js";
+import { DevmapError } from "../src/utils/errors.js";
+
+async function withMap(
+  files: Record<string, string>,
+  run: (map: ProjectMap, operations: OperationMap, root: string) => Promise<void> | void
+): Promise<void> {
+  const root = await mkdtemp(join(tmpdir(), "devmap-ops-"));
+  try {
+    for (const [path, content] of Object.entries(files)) {
+      const target = join(root, path);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, content, "utf8");
+    }
+    const map = await createProjectMap(root);
+    assert.ok(map.operations, `operations missing: ${map.warnings?.join(" ")}`);
+    await run(map, map.operations, root);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+const lines = (...value: string[]) => `${value.join("\n")}\n`;
+const pkg = (dependencies: Record<string, string>) => JSON.stringify({ name: "app", dependencies });
+
+function operation(map: OperationMap, id: string): Operation {
+  const found = map.operations.find((candidate) => candidate.id === id);
+  assert.ok(found, `no operation ${id}; have ${map.operations.map((candidate) => candidate.id).join(" | ")}`);
+  return found;
+}
+
+const access = (data: DataAccess[]) =>
+  data.map((item) => `${item.model}.${item.operation}${item.filter ? ` [${item.filter.join(",")}]` : ""}`);
+const guards = (value: Operation) => value.guards.map((guard) => `${guard.name} ${guard.errors.join(",")}`.trim());
+
+const nextApp: Record<string, string> = {
+  "package.json": pkg({ next: "16.0.0", react: "19.0.0", "@prisma/client": "6.0.0", "next-auth": "5.0.0" }),
+  "next.config.mjs": "export default {};\n",
+  "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } }),
+  "prisma/schema.prisma": lines(
+    "model User {", "  id Int @id", "  posts Post[]", "}",
+    "model Post {", "  id Int @id", "  title String", "  authorId Int",
+    "  author User @relation(fields: [authorId], references: [id])", "}"
+  ),
+  "src/lib/prisma.ts": lines('import { PrismaClient } from "@prisma/client";', "export const prisma = new PrismaClient();"),
+  "src/lib/auth.ts": lines('import NextAuth from "next-auth";', "export const { handlers, auth } = NextAuth({ providers: [] });"),
+  "src/lib/errors.ts": lines(
+    "export function jsonError(status: number, message: string) {",
+    "  return Response.json({ message }, { status });",
+    "}"
+  ),
+  "src/lib/guard.ts": lines(
+    'import { auth } from "@/lib/auth";',
+    'import { jsonError } from "./errors";',
+    "export async function requireUser() {",
+    "  const session = await auth();",
+    '  if (!session?.user) return { error: jsonError(401, "no"), id: 0 };',
+    "  return { id: 1 };",
+    "}"
+  ),
+  "src/app/api/posts/[id]/route.ts": lines(
+    'import { prisma } from "@/lib/prisma";',
+    'import { requireUser } from "@/lib/guard";',
+    'import { jsonError } from "@/lib/errors";',
+    "export async function GET(_request: Request, id: string) {",
+    "  const user = await requireUser();",
+    "  if (user.error) return user.error;",
+    "  const post = await prisma.post.findFirst({ where: { id: Number(id), authorId: user.id } });",
+    '  if (!post) return jsonError(404, "missing");',
+    "  return Response.json(post);",
+    "}",
+    "export async function DELETE(_request: Request, id: string) {",
+    "  await prisma.post.delete({ where: { id: Number(id) } });",
+    "  return new Response();",
+    "}"
+  ),
+  "src/app/api/legacy/route.ts": 'export * from "../posts/[id]/route";\n',
+  "src/app/api/auth/[...nextauth]/route.ts": lines(
+    'import { handlers } from "@/lib/auth";',
+    "export const { GET, POST } = handlers;"
+  ),
+  "src/app/actions.ts": lines(
+    '"use server";',
+    'import { prisma } from "@/lib/prisma";',
+    'import { requireUser } from "@/lib/guard";',
+    "export async function createPost(title: string) {",
+    "  const user = await requireUser();",
+    "  await prisma.post.create({ data: { title, authorId: user.id } });",
+    "}"
+  ),
+  "src/components/DeleteButton.tsx": lines(
+    '"use client";',
+    "export function DeleteButton({ id }: { id: number }) {",
+    '  return <button onClick={() => fetch(`/api/posts/${id}`, { method: "DELETE" })}>x</button>;',
+    "}"
+  ),
+  "src/components/NewPost.tsx": lines(
+    '"use client";',
+    'import { createPost } from "@/app/actions";',
+    "export function NewPost() {",
+    '  return <form action={() => createPost("a")} />;',
+    "}"
+  ),
+  "src/app/(dash)/layout.tsx": lines(
+    'import { redirect } from "next/navigation";',
+    'import { auth } from "@/lib/auth";',
+    "export default async function Layout({ children }: { children: unknown }) {",
+    "  const session = await auth();",
+    '  if (!session) redirect("/login");',
+    "  return <main>{children}</main>;",
+    "}"
+  ),
+  "src/app/(dash)/posts/page.tsx": lines(
+    'import { prisma } from "@/lib/prisma";',
+    'import { DeleteButton } from "@/components/DeleteButton";',
+    'import { NewPost } from "@/components/NewPost";',
+    "export default async function Page() {",
+    "  const posts = await prisma.post.findMany();",
+    "  return <>{posts.map((post) => <DeleteButton key={post.id} id={post.id} />)}<NewPost /></>;",
+    "}"
+  ),
+  "src/middleware.ts": lines(
+    'import type { NextRequest } from "next/server";',
+    "export function middleware(_request: NextRequest) {}",
+    'export const config = { matcher: ["/api/:path*"] };'
+  )
+};
+
+test("Next.js: guards, filter keys, errors, callers and screens", async () => {
+  await withMap(nextApp, (_map, operations) => {
+    const read = operation(operations, "GET /api/posts/[id]");
+    assert.equal(read.file, "src/app/api/posts/[id]/route.ts");
+    assert.equal(read.line, 4);
+    assert.deepEqual(guards(read), ["requireUser 401"]);
+    assert.deepEqual(access(read.data), ["Post.findFirst [id,authorId]"]);
+    assert.deepEqual(read.errors, ["401", "404"]);
+    assert.deepEqual(read.gaps, []);
+
+    const remove = operation(operations, "DELETE /api/posts/[id]");
+    assert.deepEqual(remove.guards, []);
+    assert.deepEqual(access(remove.data), ["Post.delete [id]"]);
+    assert.deepEqual(remove.callers, ["src/components/DeleteButton.tsx"]);
+    assert.deepEqual(remove.screens, ["/posts"]);
+
+    const action = operation(operations, "action createPost (src/app/actions.ts)");
+    assert.deepEqual(guards(action), ["requireUser 401"]);
+    assert.deepEqual(access(action.data), ["Post.create"]);
+    assert.deepEqual(action.callers, ["src/components/NewPost.tsx"]);
+
+    const page = operation(operations, "PAGE /posts");
+    assert.deepEqual(guards(page), ["layout (dash) redirect"]);
+    assert.deepEqual(access(page.data), ["Post.findMany []"]);
+    assert.deepEqual(page.uses, ["action createPost (src/app/actions.ts)", "DELETE /api/posts/[id]"]);
+  });
+});
+
+test("Next.js: re-exported and package handlers, and project notes", async () => {
+  await withMap(nextApp, (_map, operations) => {
+    assert.deepEqual(access(operation(operations, "DELETE /api/legacy").data), ["Post.delete [id]"]);
+    assert.deepEqual(operation(operations, "POST /api/auth/[...nextauth]").gaps, [
+      'handled by NextAuth from the package "next-auth"'
+    ]);
+    assert.deepEqual(operations.notes, [
+      "src/middleware.ts runs before matching requests; its checks are not in the cards."
+    ]);
+  });
+});
+
+test("screens follow calls the browser makes, not server code, path checks or barrel neighbours", async () => {
+  const files = {
+    "package.json": pkg({ next: "16.0.0", react: "19.0.0", "next-auth": "5.0.0" }),
+    "next.config.mjs": "export default {};\n",
+    "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } }),
+    "src/app/api/jobs/route.ts": "export async function POST() { return new Response(); }\n",
+    "src/app/api/likes/route.ts": "export async function POST() { return new Response(); }\n",
+    "src/app/api/shares/route.ts": "export async function POST() { return new Response(); }\n",
+    "src/lib/jobs.ts": lines(
+      'export const startJob = () => fetch(`${process.env.URL}/api/jobs`, { method: "POST" });',
+      'export const isLikes = (path: string) => path.startsWith("/api/likes") || path === "/api/shares";'
+    ),
+    "src/lib/session.ts": lines(
+      'import { getServerSession } from "next-auth";',
+      'import { startJob } from "./jobs";',
+      "export async function getSession() {",
+      "  const session = await getServerSession();",
+      "  if (!session) await startJob();",
+      "  return session;",
+      "}"
+    ),
+    "src/ui/LikeButton.tsx": lines(
+      '"use client";',
+      "export function LikeButton() {",
+      '  return <button onClick={() => fetch("/api/likes", { method: "POST" })}>like</button>;',
+      "}"
+    ),
+    "src/ui/ShareButton.tsx": lines(
+      '"use client";',
+      "export function ShareButton() {",
+      '  return <button onClick={() => fetch("/api/shares", { method: "POST" })}>share</button>;',
+      "}"
+    ),
+    "src/ui/index.ts": lines('export * from "./LikeButton";', 'export * from "./ShareButton";'),
+    "src/lib/oauth.ts": 'export const provider = { callback: `${process.env.URL}/api/likes`, name: "x" };\n',
+    "src/app/api/avatar/[id]/route.ts": "export async function GET() { return new Response(); }\n",
+    "src/lib/avatar.ts": "export const avatarUrl = (id: string) => `${process.env.URL}/api/avatar/${id}`;\n",
+    "src/lib/paths.ts": 'export type Paths = { "/api/shares": { post: string } };\n',
+    "src/ui/Provider.tsx": lines(
+      '"use client";',
+      'import { provider } from "@/lib/oauth";',
+      'import { avatarUrl } from "@/lib/avatar";',
+      "export function Provider() {",
+      '  return <img alt={provider.name} src={avatarUrl("1")} />;',
+      "}"
+    ),
+    "src/app/about/page.tsx": lines(
+      'import { Provider } from "@/ui/Provider";',
+      "export default function Page() {",
+      "  return <Provider />;",
+      "}"
+    ),
+    "src/app/feed/page.tsx": lines(
+      'import { getSession } from "@/lib/session";',
+      'import { LikeButton } from "@/ui";',
+      "export default async function Page() {",
+      "  await getSession();",
+      "  return <LikeButton />;",
+      "}"
+    )
+  };
+
+  await withMap(files, (_map, operations) => {
+    const job = operation(operations, "POST /api/jobs");
+    assert.deepEqual(job.callers, ["src/lib/jobs.ts"]);
+    assert.deepEqual(job.screens, []);
+
+    const like = operation(operations, "POST /api/likes");
+    // The OAuth config only writes the address down, so `/about` does not call it.
+    assert.deepEqual(like.callers, ["src/lib/oauth.ts", "src/ui/LikeButton.tsx"]);
+    assert.deepEqual(like.screens, ["/feed"]);
+
+    // A function that builds the address is used where it is imported.
+    assert.deepEqual(operation(operations, "GET /api/avatar/[id]").screens, ["/about"]);
+
+    const share = operation(operations, "POST /api/shares");
+    assert.deepEqual(share.callers, ["src/ui/ShareButton.tsx"]);
+    assert.deepEqual(share.screens, []);
+
+    const page = operation(operations, "PAGE /feed");
+    assert.deepEqual(page.uses, ["POST /api/likes"]);
+    assert.deepEqual(page.guards.map((guard) => `${guard.name} ${guard.file}`), ["getSession src/lib/session.ts"]);
+  });
+});
+
+test("the same project always gives the same operation map", async () => {
+  await withMap(nextApp, async (_map, operations, root) => {
+    const again = await createProjectMap(root);
+    assert.deepEqual(again.operations, operations);
+  });
+});
+
+test("trace and data answer from the snapshot", async () => {
+  await withMap(nextApp, async (map) => {
+    const loaded = { snapshot: map, stale: false };
+
+    const listed = await runTrace(undefined, { loaded });
+    assert.equal(listed.total, map.operations!.operations.length);
+    assert.match(listed.text, /GET \/api\/posts\/\[id\]/);
+
+    const traced = await runTrace("/api/posts/:id", { loaded });
+    assert.deepEqual(traced.ids, ["DELETE /api/posts/[id]", "GET /api/posts/[id]"]);
+    assert.match(traced.text, /access {3}requireUser \(src\/lib\/guard\.ts\) -> 401/);
+    assert.match(traced.text, /reads {4}Post\.findFirst \[where id, authorId\] {2}:7/);
+    assert.match(traced.text, /access {3}no check found/);
+
+    const one = await runTrace("get /api/posts/{postId}", { loaded });
+    assert.deepEqual(one.ids, ["GET /api/posts/[id]"]);
+    const byFile = await runTrace("components/NewPost.tsx", { loaded });
+    assert.deepEqual(byFile.ids, ["action createPost (src/app/actions.ts)"]);
+    await assert.rejects(runTrace("/api/nothing/posts", { loaded }), (error: unknown) =>
+      error instanceof DevmapError && /Closest: /.test(error.hint ?? ""));
+
+    const models = await runData(undefined, { loaded });
+    assert.match(models.text, /Post +\d+ writes, \d+ reads in \d+ operations/);
+    assert.match(models.text, /User +no access found/);
+
+    const usage = await runData("posts", { loaded, access: "write" });
+    assert.equal(usage.usage!.model, "Post");
+    assert.match(usage.text, /DELETE \/api\/posts\/\[id\] {2}delete \[where id\]/);
+    assert.doesNotMatch(usage.text, /reads/);
+    await assert.rejects(runData("Invoice", { loaded }), /No data model matches/);
+
+    const { operations: _operations, ...old } = map;
+    await assert.rejects(runTrace("/posts", { loaded: { snapshot: old, stale: false } }), /no operation map/);
+  });
+});
+
+test("Express: mounted routers, router middleware, unreadable guards and Drizzle filters", async () => {
+  await withMap({
+    "package.json": pkg({ express: "5.0.0", "drizzle-orm": "0.40.0", "express-jwt": "8.0.0" }),
+    "src/app.ts": lines(
+      'import express from "express";',
+      'import articles from "./routes/articles";',
+      "const app = express();",
+      'app.use("/api", articles);'
+    ),
+    "src/db.ts": lines(
+      'import { pgTable, text } from "drizzle-orm/pg-core";',
+      'export const articles = pgTable("articles", { slug: text("slug"), authorId: text("author_id") });',
+      "export const db: any = {};"
+    ),
+    "src/security.ts": lines(
+      'import { expressjwt } from "express-jwt";',
+      "export const auth = { required: expressjwt({}) };",
+      "export function requireAuth(req: any, res: any, next: any) {",
+      "  if (!req.user) return res.status(401).end();",
+      "  next();",
+      "}"
+    ),
+    "src/controller.ts": lines(
+      'import { and, eq } from "drizzle-orm";',
+      'import { articles, db } from "./db";',
+      "export const controller = {",
+      "  async show(req: any, res: any) {",
+      "    res.json(await db.select().from(articles).where(eq(articles.slug, req.params.slug)));",
+      "  },",
+      "  async remove(req: any, res: any) {",
+      "    await db.delete(articles).where(and(eq(articles.slug, req.params.slug), eq(articles.authorId, req.user.id)));",
+      "    res.end();",
+      "  }",
+      "};"
+    ),
+    "src/routes/articles.ts": lines(
+      'import { Router } from "express";',
+      'import { controller } from "../controller";',
+      'import { auth, requireAuth } from "../security";',
+      "const router = Router();",
+      'router.get("/articles/:slug", requireAuth, controller.show);',
+      'router.delete("/articles/:slug", auth.required, controller.remove);',
+      "export default router;"
+    )
+  }, (_map, operations) => {
+    const show = operation(operations, "GET /api/articles/:slug");
+    assert.equal(show.file, "src/controller.ts");
+    assert.deepEqual(guards(show), ["requireAuth 401"]);
+    assert.deepEqual(access(show.data), ["articles.select [slug]"]);
+
+    const remove = operation(operations, "DELETE /api/articles/:slug");
+    assert.deepEqual(guards(remove), ["auth.required"]);
+    assert.deepEqual(access(remove.data), ["articles.delete [slug,authorId]"]);
+  });
+});
+
+test("tRPC: procedure bases become guards and hooks become callers", async () => {
+  await withMap({
+    "package.json": pkg({ next: "16.0.0", react: "19.0.0", "@trpc/server": "11.0.0", "@prisma/client": "6.0.0" }),
+    "prisma/schema.prisma": lines("model Post {", "  id String @id", "  published Boolean", "}"),
+    "src/server/trpc.ts": lines(
+      'import { initTRPC, TRPCError } from "@trpc/server";',
+      "const t = initTRPC.create();",
+      "const isAuthed = t.middleware(({ ctx, next }: any) => {",
+      '  if (!ctx.session) throw new TRPCError({ code: "UNAUTHORIZED" });',
+      "  return next();",
+      "});",
+      "export const router = t.router;",
+      "export const publicProcedure = t.procedure;",
+      "export const protectedProcedure = t.procedure.use(isAuthed);"
+    ),
+    "src/server/routers/post.ts": lines(
+      'import { publicProcedure, protectedProcedure, router } from "../trpc";',
+      "export const postRouter = router({",
+      "  list: publicProcedure.query(({ ctx }: any) => ctx.db.post.findMany({ where: { published: true } })),",
+      "  remove: protectedProcedure.mutation(({ ctx, input }: any) => ctx.db.post.delete({ where: { id: input } }))",
+      "});"
+    ),
+    "src/server/routers/_app.ts": lines(
+      'import { router } from "../trpc";',
+      'import { postRouter } from "./post";',
+      "export const appRouter = router({ post: postRouter });"
+    ),
+    "src/components/List.tsx": lines(
+      'import { trpc } from "../trpc-client";',
+      "export function List() {",
+      "  const posts = trpc.post.list.useQuery();",
+      "  const remove = trpc.post.remove.useMutation();",
+      "  return <ul>{String(posts)}{String(remove)}</ul>;",
+      "}"
+    ),
+    "src/app/page.tsx": lines('import { List } from "../components/List";', "export default () => <List />;")
+  }, (_map, operations) => {
+    const remove = operation(operations, "MUTATION /trpc/post.remove");
+    assert.equal(remove.kind, "procedure");
+    assert.deepEqual(remove.wrappers, ["protectedProcedure"]);
+    assert.deepEqual(guards(remove), ["protectedProcedure UNAUTHORIZED"]);
+    assert.deepEqual(access(remove.data), ["Post.delete [id]"]);
+    assert.deepEqual(remove.callers, ["src/components/List.tsx"]);
+    assert.deepEqual(remove.screens, ["/"]);
+
+    const list = operation(operations, "QUERY /trpc/post.list");
+    assert.deepEqual(list.guards, []);
+    assert.deepEqual(access(list.data), ["Post.findMany [published]"]);
+  });
+});
+
+test("NestJS: UseGuards, injected services and TypeORM repositories", async () => {
+  await withMap({
+    "package.json": pkg({ "@nestjs/core": "11.0.0", "@nestjs/common": "11.0.0", typeorm: "0.3.0" }),
+    "src/auth.guard.ts": lines(
+      'import { UnauthorizedException } from "@nestjs/common";',
+      "export class AuthGuard {",
+      "  canActivate(context: any) {",
+      "    if (!context.user) throw new UnauthorizedException();",
+      "    return true;",
+      "  }",
+      "}"
+    ),
+    "src/user.entity.ts": "export class User { id: string; }\n",
+    "src/users.service.ts": lines(
+      'import { Injectable, NotFoundException } from "@nestjs/common";',
+      'import { InjectRepository } from "@nestjs/typeorm";',
+      'import { Repository } from "typeorm";',
+      'import { User } from "./user.entity";',
+      "@Injectable()",
+      "export class UsersService {",
+      "  constructor(@InjectRepository(User) private readonly repository: Repository<User>) {}",
+      "  async remove(id: string) {",
+      "    if (!id) throw new NotFoundException();",
+      "    await this.repository.delete({ id });",
+      "  }",
+      "}"
+    ),
+    "src/users.controller.ts": lines(
+      'import { Controller, Delete, Param, UseGuards } from "@nestjs/common";',
+      'import { AuthGuard } from "./auth.guard";',
+      'import { UsersService } from "./users.service";',
+      '@Controller("users")',
+      "export class UsersController {",
+      "  constructor(private readonly users: UsersService) {}",
+      "  @UseGuards(AuthGuard)",
+      '  @Delete(":id")',
+      '  remove(@Param("id") id: string) {',
+      "    return this.users.remove(id);",
+      "  }",
+      "}"
+    )
+  }, (_map, operations) => {
+    const remove = operation(operations, "DELETE /users/:id");
+    assert.deepEqual(guards(remove), ["AuthGuard 401"]);
+    assert.deepEqual(access(remove.data), ["User.delete [id]"]);
+    assert.equal(remove.data[0].via, "users.remove");
+    assert.deepEqual(remove.errors, ["401", "404"]);
+  });
+});
+
+test("SvelteKit: load, form actions, inline checks and server hooks", async () => {
+  await withMap({
+    "package.json": pkg({ "@sveltejs/kit": "2.0.0", svelte: "5.0.0", "drizzle-orm": "0.40.0" }),
+    "src/lib/server/schema.ts": lines(
+      'import { pgTable, text } from "drizzle-orm/pg-core";',
+      'export const notes = pgTable("notes", { id: text("id"), userId: text("user_id") });',
+      "export const db: any = {};"
+    ),
+    "src/hooks.server.ts": "export const handle = async ({ event, resolve }: any) => resolve(event);\n",
+    "src/routes/notes/+page.server.ts": lines(
+      'import { error } from "@sveltejs/kit";',
+      'import { eq } from "drizzle-orm";',
+      'import { db, notes } from "../../lib/server/schema";',
+      "export const load = async ({ locals }: any) => ({",
+      "  notes: await db.select().from(notes).where(eq(notes.userId, locals.user.id))",
+      "});",
+      "export const actions = {",
+      "  remove: async ({ locals, params }: any) => {",
+      "    if (!locals.user) error(401);",
+      "    await db.delete(notes).where(eq(notes.id, params.id));",
+      "  }",
+      "};"
+    ),
+    "src/routes/notes/+page.svelte": '<form method="post" action="?/remove"><button>x</button></form>\n'
+  }, (_map, operations) => {
+    assert.deepEqual(access(operation(operations, "PAGE /notes").data), ["notes.select [userId]"]);
+    const remove = operation(operations, "POST /notes?/remove");
+    assert.equal(remove.kind, "action");
+    assert.deepEqual(guards(remove), ["check in handler 401"]);
+    assert.deepEqual(access(remove.data), ["notes.delete [id]"]);
+    assert.deepEqual(remove.screens, ["/notes"]);
+    assert.deepEqual(operations.notes, [
+      "src/hooks.server.ts runs before every request; its checks are not in the cards."
+    ]);
+  });
+});
+
+test("a helper most operations use is listed once", async () => {
+  const routes = ["a", "b", "c", "d", "e", "f"];
+  await withMap({
+    "package.json": pkg({ express: "5.0.0", "@prisma/client": "6.0.0" }),
+    "prisma/schema.prisma": lines("model User {", "  id Int @id", "}", "model Item {", "  id Int @id", "}"),
+    "src/user.ts": lines(
+      "declare const prisma: any;",
+      "export const currentUser = (id: number) => prisma.user.findUnique({ where: { id } });"
+    ),
+    "src/app.ts": lines(
+      'import express from "express";',
+      'import { currentUser } from "./user";',
+      "declare const prisma: any;",
+      "const app = express();",
+      ...routes.map((name) =>
+        `app.get("/${name}", async (req: any, res: any) => { await currentUser(1); res.json(await prisma.item.findMany()); });`)
+    )
+  }, (_map, operations) => {
+    assert.deepEqual(operations.shared.map((helper) => [helper.name, helper.usedBy, access(helper.data)]), [
+      ["currentUser", 6, ["User.findUnique [id]"]]
+    ]);
+    assert.deepEqual(access(operation(operations, "GET /a").data), ["Item.findMany []"]);
+    assert.deepEqual(findOperations(operations, "/a").map((found) => found.id), ["GET /a"]);
+  });
+});
+
+test("client paths match the route with the most literal segments", () => {
+  assert.equal(matchRoute(["api", "users", "*"], "/api/users/:id"), 2);
+  assert.equal(matchRoute(["api", "users", "me"], "/api/users/me"), 3);
+  assert.equal(matchRoute(["api", "users", "me"], "/api/users/[id]"), 2);
+  assert.equal(matchRoute(["api", "docs", "a", "b"], "/api/docs/[...slug]"), 2);
+  assert.equal(matchRoute(["api", "docs"], "/api/docs/[[...slug]]"), 2);
+  assert.equal(matchRoute(["api", "*"], "/api/users"), undefined);
+  assert.equal(matchRoute(["api", "users"], "/api/users/:id"), undefined);
+});

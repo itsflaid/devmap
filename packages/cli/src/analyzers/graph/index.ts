@@ -1,8 +1,10 @@
 export {
   buildDependencyGraph,
   countReferences,
+  createImportResolver,
 } from "./dependencyGraph.js";
 export type {
+  ImportResolver,
   FileGraph,
   DependencyGraphDiagnostics,
 } from "./dependencyGraph.js";

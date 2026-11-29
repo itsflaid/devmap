@@ -58,6 +58,8 @@ export function readRouteModule(file: ScannedFile): RouteModule | undefined {
   return { kind: "api", ...(methods.size > 0 ? { methods: [...methods].sort() } : {}), rendersOutlet };
 }
 
+const ESCAPED_UNDERSCORE = "\u0001";
+
 export type FlatRoutePath = {
   path: string;
   isIndex: boolean;
@@ -76,7 +78,8 @@ export function flatRoutePath(relative: string): FlatRoutePath | undefined {
 
   // remix-flat-routes: `users+/` folders only group their files.
   const names = parts.map((part) => part.replace(/\+$/, ""));
-  const segments = splitFlatRouteName(names.join("/"));
+  // `[_]` is a literal underscore, so it must not read as a pathless layout once the brackets are gone.
+  const segments = splitFlatRouteName(names.join("/").replace(/\[_/g, `[${ESCAPED_UNDERSCORE}`));
 
   const url: string[] = [];
   let isIndex = false;
@@ -92,7 +95,7 @@ export function flatRoutePath(relative: string): FlatRoutePath | undefined {
     if (segment.startsWith("_")) return;
 
     const name = segment.length > 1 && segment.endsWith("_") ? segment.slice(0, -1) : segment;
-    url.push(toUrlSegment(name));
+    url.push(toUrlSegment(name).replaceAll(ESCAPED_UNDERSCORE, "_"));
   });
 
   if (url.length === 0 && !isIndex) return undefined;

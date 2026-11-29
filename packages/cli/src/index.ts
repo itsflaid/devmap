@@ -9,6 +9,7 @@ import { initCommand } from "./commands/init.js";
 import { mapCommand } from "./commands/map.js";
 import { mcpCommand } from "./commands/mcp.js";
 import { onboardingCommand } from "./commands/onboarding.js";
+import { dataCommand, traceCommand } from "./commands/trace.js";
 import { printHelp } from "./utils/help.js";
 import { parseMcpClients } from "./utils/mcpConfig.js";
 import { printWelcome } from "./utils/welcome.js";
@@ -75,6 +76,28 @@ program
   .option("--all", "include lower-confidence features and non-API routes, uncapped")
   .option("--json", "output machine-readable JSON")
   .action((target, options) => flowCommand(target, { json: options.json, all: options.all }));
+
+program
+  .command("trace")
+  .description("Show what a route, page or action does: access, data, errors and callers")
+  .argument("[target]", "route, procedure, action or file — omit to list operations")
+  .option("--limit <n>", "how many cards (or ids) to show", (value) => Number.parseInt(value, 10))
+  .option("--json", "output machine-readable JSON")
+  .action((target, options) => traceCommand(target, { json: options.json, limit: options.limit }));
+
+program
+  .command("data")
+  .description("Show which operations read and write each data model")
+  .argument("[model]", "model or table name — omit to list models")
+  .option("--reads", "only reads")
+  .option("--writes", "only writes")
+  .option("--limit <n>", "how many uses to show per list", (value) => Number.parseInt(value, 10))
+  .option("--json", "output machine-readable JSON")
+  .action((model, options) => dataCommand(model, {
+    json: options.json,
+    limit: options.limit,
+    ...(options.reads !== options.writes ? { access: options.reads ? "read" : "write" } : {})
+  }));
 
 program
   .command("explain")

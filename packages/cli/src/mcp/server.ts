@@ -6,6 +6,7 @@ import { z } from "zod";
 import { runExplain, type ExplainDependencies } from "../commands/explain.js";
 import { runFlow } from "../commands/flow.js";
 import { runMap } from "../commands/map.js";
+import { runData, runTrace } from "../commands/trace.js";
 import { DevmapError } from "../utils/errors.js";
 import { withJsonOutput } from "../utils/output.js";
 import { DEVMAP_VERSION } from "../utils/packageMetadata.js";
@@ -27,10 +28,10 @@ export const MAX_TEXT_CHARS = 30_000;
 const FEATURE_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 
 const SERVER_INSTRUCTIONS = [
-  "DevMap gives you a precomputed map of this codebase (features, routes, flows, dependency graph).",
-  "Start with devmap_overview, then drill into one feature with devmap_map or devmap_flow instead of reading many files.",
+  "DevMap gives you a precomputed map of this codebase (operations, data access, routes, dependency graph, features).",
+  "Start with devmap_overview. To change a route, page, procedure or server action, call devmap_trace first; to change a data model, call devmap_data. Then open only the files they name.",
   "Call devmap_impact before changing a file, and devmap_find to locate code by keyword.",
-  "Every result includes snapshot.stale; when it is true the code changed after the last analysis, so results may be outdated: call devmap_analyze to refresh the snapshot, then repeat the query.",
+  "Every result reports snapshot.stale; when it is true the code changed after the last analysis, so results may be outdated: call devmap_analyze to refresh the snapshot, then repeat the query.",
   "Prompts devmap_onboard and devmap_plan_change describe ready-made workflows."
 ].join(" ");
 
@@ -115,6 +116,17 @@ async function waitFor<T>(promise: Promise<T>, ms: number): Promise<{ timedOut: 
   }
 }
 
+/** Plain-text results end with the same staleness facts the JSON results carry. */
+function textResult(text: string, loaded: ProviderSnapshot): CallToolResult {
+  const meta = snapshotMeta(loaded);
+  const footer = [
+    `snapshot.stale: ${meta.stale} (generated ${meta.generatedAt})`,
+    ...(meta.refreshed ? ["The snapshot was refreshed for this query."] : []),
+    ...(meta.note ? [meta.note] : [])
+  ].join("\n");
+  return { content: [{ type: "text", text: `${truncateText(text).text}\n\n${footer}` }] };
+}
+
 function ok(payload: unknown): CallToolResult {
   return { content: [{ type: "text", text: JSON.stringify(payload) }] };
 }
@@ -169,6 +181,59 @@ export function createDevmapServer(options: DevmapServerOptions): DevmapServer {
         snapshot: snapshotMeta(loaded)
       };
     })
+  );
+
+  server.registerTool(
+    "devmap_trace",
+    {
+      title: "Trace an operation",
+      description:
+        "What one API route, page, tRPC procedure or server action does: its file and line, what checks access, "
+        + "what it reads and writes (with the filter keys of each query), error codes, the UI files and pages that call it, "
+        + "and where static reading stopped. Call this before changing a route's behaviour. "
+        + "\"no check found\" means none was seen, not that the route is public. Omit target to list operations.",
+      inputSchema: {
+        target: z.string().optional().describe(
+          "e.g. \"POST /api/users\", \"/api/users/:id\", \"post.create\", an action name, or a file path."
+        ),
+        limit: z.number().int().min(1).max(200).optional().describe("Max cards for a target (default 5), or ids when listing (default 150).")
+      },
+      annotations: readOnly
+    },
+    async ({ target, limit }) => {
+      try {
+        const loaded = await provider.get();
+        const result = await withJsonOutput(() => runTrace(target, { projectRoot, limit, loaded }));
+        return textResult(result.text, loaded);
+      } catch (error) {
+        return fail(error);
+      }
+    }
+  );
+
+  server.registerTool(
+    "devmap_data",
+    {
+      title: "Data model usage",
+      description:
+        "Which operations read and write a data model (Prisma, Drizzle, TypeORM, Supabase), with each query's filter keys and location. "
+        + "Call it before changing a schema or to check how rows are scoped to their owner. Omit model to list models.",
+      inputSchema: {
+        model: z.string().optional().describe("Model or table name, e.g. \"User\"."),
+        access: z.enum(["read", "write"]).optional().describe("Only reads or only writes."),
+        limit: z.number().int().min(1).max(200).optional().describe("Max uses per list (default 40).")
+      },
+      annotations: readOnly
+    },
+    async ({ model, access, limit }) => {
+      try {
+        const loaded = await provider.get();
+        const result = await withJsonOutput(() => runData(model, { projectRoot, access, limit, loaded }));
+        return textResult(result.text, loaded);
+      } catch (error) {
+        return fail(error);
+      }
+    }
   );
 
   server.registerTool(

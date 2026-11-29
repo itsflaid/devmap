@@ -87,7 +87,7 @@ test("devmap_explain does not exist unless the server was started with allowAi",
   try {
     const { tools } = await client.listTools();
     assert.equal(tools.some((tool) => tool.name === "devmap_explain"), false);
-    assert.equal(tools.length, 7);
+    assert.equal(tools.length, 9);
 
     // Calling a tool that was never registered must fail loudly, not run anything.
     const attempt = await callTool(client, "devmap_explain", { target: "x" }).catch(() => undefined);
@@ -120,7 +120,7 @@ test("with allowAi, devmap_explain is listed and honest about the AI provider", 
     assert.equal(explain.annotations?.idempotentHint, false);
     assert.match(explain.description ?? "", /AI provider/);
     assert.match(explain.description ?? "", /--allow-ai/);
-    assert.equal(tools.length, 8);
+    assert.equal(tools.length, 10);
   } finally {
     await close();
     await rm(projectRoot, { recursive: true, force: true });

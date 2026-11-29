@@ -10,6 +10,7 @@ import { inferDomain, type DomainInferenceInput } from "../src/analyzers/inferen
 import { detectProjectMetadata, languageLabel } from "../src/analyzers/pipeline/projectMetadata.js";
 import { createProjectMap } from "../src/analyzers/pipeline/projectMap.js";
 import { writeAgentNavigationFiles } from "../src/cache/agentNavigation.js";
+import { detectCoverageWarnings } from "../src/analyzers/pipeline/coverageWarnings.js";
 
 function scanned(path: string, content: string) {
   return {
@@ -357,4 +358,20 @@ test("a cached result that is not an object is a miss and the model is asked aga
 
   assert.equal(calls, 1);
   assert.equal(result?.domain, "Fresh");
+});
+
+test("coverage warnings name unread languages and frameworks without routes", () => {
+  const source = (path: string) => ({
+    path, absolutePath: `/p/${path}`, extension: path.slice(path.lastIndexOf(".")),
+    size: 1, lines: 1, content: ""
+  });
+  const php = [source("app/A.php"), source("app/B.php"), source("app/C.php"), source("resources/app.js")];
+  const [language] = detectCoverageWarnings(php, [], []);
+  assert.match(language ?? "", /^3 of 4 source files are PHP\./);
+
+  const page = { path: "/", file: "src/routes/+page.svelte", kind: "page" as const };
+  assert.deepEqual(detectCoverageWarnings([source("src/a.ts")], ["sveltekit"], [page]), []);
+  assert.match(detectCoverageWarnings([source("src/a.ts")], ["react-router"], [])[0] ?? "", /react-router but found no page routes/);
+  assert.match(detectCoverageWarnings([source("src/a.ts")], ["express"], [page])[0] ?? "", /express but found no API routes/);
+  assert.deepEqual(detectCoverageWarnings([source("src/a.ts")], ["react"], []), []);
 });

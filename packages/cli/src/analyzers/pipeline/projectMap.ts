@@ -109,7 +109,7 @@ export type ProjectMap = {
   generatedAt: string;
   agentInstructions: {
     navigationPolicy: "index-first";
-    defaultMode: "feature-map-first";
+    defaultMode: "operation-map-first" | "feature-map-first";
     maxInitialFiles: number;
     missingSnapshotAction: "run-devmap-analyze";
     staleSnapshotAction: "run-devmap-analyze-fresh";
@@ -320,7 +320,7 @@ export async function createProjectMap(
     return {
       version: SNAPSHOT_SCHEMA_VERSION,
       generatedAt: new Date().toISOString(),
-      agentInstructions: createAgentInstructions(),
+      agentInstructions: createAgentInstructions((operations?.operations.length ?? 0) > 0),
       fingerprint: createProjectFingerprint(files),
       projectRoot,
       framework,
@@ -374,14 +374,16 @@ function ownershipOf(entityGraph: EntityGraph): NonNullable<ProjectMap["ownershi
   return { pattern, crossUserFields: crossUserFields.slice(0, 5) };
 }
 
-function createAgentInstructions(): ProjectMap["agentInstructions"] {
+function createAgentInstructions(hasOperations: boolean): ProjectMap["agentInstructions"] {
   return {
     navigationPolicy: "index-first",
-    defaultMode: "feature-map-first",
+    defaultMode: hasOperations ? "operation-map-first" : "feature-map-first",
     maxInitialFiles: 3,
     missingSnapshotAction: "run-devmap-analyze",
     staleSnapshotAction: "run-devmap-analyze-fresh",
-    fallbackRule: "Read snapshot.json only when index.json and feature maps are insufficient; inspect extra source only when exact implementation is required."
+    fallbackRule: hasOperations
+      ? "Ask the operation map first (devmap trace, devmap data), then index.json and feature maps. Read snapshot.json only when those are insufficient; inspect extra source only when exact implementation is required."
+      : "Read snapshot.json only when index.json and feature maps are insufficient; inspect extra source only when exact implementation is required."
   };
 }
 

@@ -1,6 +1,7 @@
 import { mkdir, readdir, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { FeatureInfo } from "../analyzers/features/index.js";
+import { declaredModels, summarizeModels } from "../analyzers/operations/query.js";
 import { allFrameworks, languageLabel, type ProjectMap } from "../analyzers/pipeline/index.js";
 import { compareText } from "../utils/compare.js";
 
@@ -8,6 +9,12 @@ export type AgentNavigationWriteResult = {
   indexPath: string;
   featurePaths: string[];
 };
+
+const INDEX_MODEL_LIMIT = 30;
+
+const FEATURE_INSTRUCTIONS = "Read this file first. Pick the relevant feature by keywords, open its feature map, then inspect only source files listed in sourcePriority. Do not read snapshot.json unless index.json and feature maps are insufficient.";
+
+const OPERATION_INSTRUCTIONS = "Read this file first. For work on an endpoint, procedure, page, server action or data model, ask the operation map before opening files: `devmap trace <route, id or file>` and `devmap data <Model>` (MCP: devmap_trace, devmap_data). A card names the file and line of each check, read and write. Its partial and note lines say what was not followed, and \"no check found\" does not mean public. For anything the map does not cover, pick a feature by keywords, open its feature map, then inspect only source files listed in sourcePriority. Do not read snapshot.json unless these are insufficient.";
 
 type AgentFeatureIndex = {
   id: string;
@@ -43,6 +50,7 @@ export async function writeAgentNavigationFiles(
     featurePaths.push(path);
   }
 
+  const operations = createOperationIndex(snapshot);
   const indexPath = join(devmapDirectory, "index.json");
   await writeJson(indexPath, {
     project: {
@@ -56,17 +64,50 @@ export async function writeAgentNavigationFiles(
       summary: createProjectSummary(snapshot)
     },
     generatedAt: snapshot.generatedAt,
+    agentInstructions: operations ? OPERATION_INSTRUCTIONS : FEATURE_INSTRUCTIONS,
+    ...(operations ? { operations } : {}),
     entryPoints: snapshot.entryPoints.slice(0, 8),
     criticalFiles: selectIndexCriticalFiles(snapshot),
     features: featureIndexes,
     snapshot: {
       path: ".devmap/snapshot.json",
       usage: "last_resort_or_web_ai_copy_context"
-    },
-    agentInstructions: "Read this file first. Pick the relevant feature by keywords, open its feature map, then inspect only source files listed in sourcePriority. Do not read snapshot.json unless index.json and feature maps are insufficient."
+    }
   });
 
   return { indexPath, featurePaths };
+}
+
+/**
+ * What the operation map holds and how to ask it. The cards stay in the
+ * snapshot: reading them one query at a time costs far less context.
+ */
+function createOperationIndex(snapshot: ProjectMap) {
+  const map = snapshot.operations;
+  if (!map || map.operations.length === 0) return undefined;
+  const count = (kind: string) => map.operations.filter((operation) => operation.kind === kind).length;
+  const models = summarizeModels(map, declaredModels(snapshot.entityGraph))
+    .filter((model) => model.reads + model.writes > 0)
+    .sort((left, right) => right.operations - left.operations || compareText(left.model, right.model))
+    .map((model) => model.model);
+
+  return {
+    counts: {
+      endpoints: count("endpoint"),
+      procedures: count("procedure"),
+      pages: count("page"),
+      actions: count("action")
+    },
+    dataModels: models.slice(0, INDEX_MODEL_LIMIT),
+    ...(models.length > INDEX_MODEL_LIMIT ? { moreDataModels: models.length - INDEX_MODEL_LIMIT } : {}),
+    ...(map.notes.length > 0 ? { notes: map.notes } : {}),
+    commands: {
+      list: "devmap trace",
+      trace: "devmap trace <route, id or file>",
+      data: "devmap data <Model>"
+    },
+    mcpTools: ["devmap_trace", "devmap_data"]
+  };
 }
 
 function createFeatureIndex(feature: FeatureInfo, id: string, snapshot: ProjectMap): AgentFeatureIndex {

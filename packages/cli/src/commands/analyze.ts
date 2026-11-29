@@ -113,6 +113,9 @@ export async function runAnalyze(
 
   output.success("Snapshot saved to .devmap/snapshot.json");
   output.success("Agent navigation saved to .devmap/index.json and .devmap/features/");
+  if (snapshot.operations?.operations.length) {
+    output.note("Ask the operation map: devmap trace <route or file>, devmap data <Model>");
+  }
   if (options.fresh) {
     output.success("Fresh analysis completed");
   }
@@ -197,6 +200,9 @@ function printSnapshot(
   output.keyValue("Package Manager", snapshot.project.packageManager);
   output.keyValue("Files", snapshot.stats.relevantFiles);
   output.keyValue("Lines", snapshot.stats.totalLines);
+  if (snapshot.operations) {
+    output.keyValue("Operations", snapshot.operations.operations.length);
+  }
 
   for (const warning of snapshot.warnings ?? []) {
     output.warning(warning);

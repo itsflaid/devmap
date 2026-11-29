@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -7,6 +7,7 @@ import { matchRoute } from "../src/analyzers/operations/clientCalls.js";
 import type { DataAccess, Operation, OperationMap } from "../src/analyzers/operations/index.js";
 import { findOperations } from "../src/analyzers/operations/query.js";
 import { createProjectMap, type ProjectMap } from "../src/analyzers/pipeline/projectMap.js";
+import { writeAgentNavigationFiles } from "../src/cache/agentNavigation.js";
 import { runData, runTrace } from "../src/commands/trace.js";
 import { DevmapError } from "../src/utils/errors.js";
 
@@ -608,6 +609,33 @@ test("a helper most operations use is listed once", async () => {
     ]);
     assert.deepEqual(access(operation(operations, "GET /a").data), ["Item.findMany []"]);
     assert.deepEqual(findOperations(operations, "/a").map((found) => found.id), ["GET /a"]);
+  });
+});
+
+test("index.json sends agents to the operation map and keeps the feature maps", async () => {
+  await withMap(nextApp, async (map, operations, root) => {
+    assert.equal(map.agentInstructions.defaultMode, "operation-map-first");
+    const { featurePaths } = await writeAgentNavigationFiles(root, map);
+    const index = JSON.parse(await readFile(join(root, ".devmap", "index.json"), "utf8"));
+
+    assert.match(index.agentInstructions, /devmap trace/);
+    assert.match(index.agentInstructions, /"no check found" does not mean public/);
+    const counts = Object.values(index.operations.counts as Record<string, number>);
+    assert.equal(counts.reduce((sum, count) => sum + count, 0), operations.operations.length);
+    assert.ok(index.operations.dataModels.includes("Post"), index.operations.dataModels.join(", "));
+    assert.equal(index.operations.commands.data, "devmap data <Model>");
+    assert.equal(index.features.length, featurePaths.length);
+  });
+
+  await withMap({
+    "package.json": pkg({}),
+    "src/index.ts": "export const start = () => true;\n"
+  }, async (map, _operations, root) => {
+    assert.equal(map.agentInstructions.defaultMode, "feature-map-first");
+    await writeAgentNavigationFiles(root, map);
+    const index = JSON.parse(await readFile(join(root, ".devmap", "index.json"), "utf8"));
+    assert.equal("operations" in index, false);
+    assert.doesNotMatch(index.agentInstructions, /devmap trace/);
   });
 });
 

@@ -200,6 +200,8 @@ test("AGENTS.md recognizes canonical and legacy DevMap markers", async () => {
   const projectRoot = await mkdtemp(join(tmpdir(), "devmap-agents-marker-test-"));
 
   try {
+    assert.match(DEVMAP_AGENTS_BLOCK, /`devmap trace <route, id or file>`/);
+    assert.match(DEVMAP_AGENTS_BLOCK, /`devmap data <Model>`/);
     await writeFile(join(projectRoot, "AGENTS.md"), DEVMAP_AGENTS_BLOCK, "utf8");
     assert.equal(await inspectAgentsFile(projectRoot), "integrated");
 

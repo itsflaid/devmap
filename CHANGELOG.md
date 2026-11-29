@@ -16,6 +16,15 @@ All notable changes to DevMap are documented in this file.
   `devmap_data` (9 tools, 10 with `--allow-ai`)
 - A warning when much of the source is in a language DevMap does not map
 
+### Changed
+
+- Agents are sent to the operation map first. `.devmap/index.json` gains an `operations` section
+  (counts, data models, notes on checks that are not followed, and the commands to ask with), and its
+  `agentInstructions`, the block `devmap init` writes into `AGENTS.md` and `DEVMAP.md` name
+  `devmap trace` and `devmap data`. `.devmap/features/*.json` is still written. `init` never rewrites
+  an existing block or `DEVMAP.md`; `index.json` is regenerated on every `analyze`
+- `snapshot.json` `agentInstructions.defaultMode` is `operation-map-first` when operations were found
+
 ### Fixed
 
 - Remix flat routes behind an adapter and routes with escaped underscores are detected

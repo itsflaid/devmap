@@ -82,6 +82,11 @@ export function summarizeModels(map: OperationMap, declared: string[] = []): Mod
     .sort((left, right) => compareText(left.model, right.model));
 }
 
+/** Models the code declares. Entities guessed from route names do not count. */
+export function declaredModels(entities: { source?: string; entityNames: string[] } | undefined): string[] {
+  return entities && entities.source !== "route-hint" ? entities.entityNames : [];
+}
+
 /** A Drizzle table `users` and an entity `Users` are one model. */
 function modelName(name: string, declared: string[]): string {
   return declared.find((candidate) => candidate.toLowerCase() === name.toLowerCase()) ?? name;

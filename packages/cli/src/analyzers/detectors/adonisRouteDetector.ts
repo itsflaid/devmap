@@ -69,18 +69,24 @@ export function detectAdonisRoutes(files: ScannedFile[], graph?: Record<string, 
     }
     if (names.size === 0) continue;
 
-    const visit = (scope: ts.Node, base: string): void => {
+    const visit = (scope: ts.Node, base: string, outer: string[]): void => {
       const step = (node: ts.Node): boolean | void => {
         if (!ts.isCallExpression(node) || !isChainTop(node)) return;
         const { root, calls } = unwindChain(node);
         if (calls.length === 0 || !ts.isIdentifier(root) || !names.has(root.text) || isShadowed(node, root.text)) return;
-        processChain(calls, base);
+        processChain(calls, base, outer);
         return false;
       };
       walkOutsideShadow(scope, undefined, step);
     };
 
-    const emit = (base: string, path: string, methods: string[] | undefined, handler: Handler): void => {
+    const emit = (
+      base: string,
+      path: string,
+      methods: string[] | undefined,
+      handler: Handler,
+      middleware: string[]
+    ): void => {
       const full = joinRoutePaths(base, path);
       const kind = handler.kind ?? classify(full, methods, handler.signal);
       const sorted = methods ? [...methods].sort() : undefined;
@@ -88,44 +94,47 @@ export function detectAdonisRoutes(files: ScannedFile[], graph?: Record<string, 
         path: full,
         file: handler.file,
         kind,
-        ...(sorted ? { methods: sorted } : {})
+        ...(sorted ? { methods: sorted } : {}),
+        ...(handler.action ? { action: handler.action } : {}),
+        ...(handler.action && middleware.length > 0 ? { middleware } : {})
       });
     };
 
-    const processChain = (calls: ChainCall[], base: string): void => {
+    const processChain = (calls: ChainCall[], base: string, outer: string[]): void => {
       for (let i = 0; i < calls.length; i += 1) {
         const call = calls[i];
         let end = i + 1;
         while (end < calls.length && !isPrimary(calls[end].name)) end += 1;
         const modifiers = calls.slice(i + 1, end);
+        const applied = () => [...outer, ...modifiers.flatMap((item) => middlewareNames(item))];
 
         if (call.name === "group") {
           const callback = call.args.find((arg) => ts.isArrowFunction(unwrapExpression(arg)) || ts.isFunctionExpression(unwrapExpression(arg)));
           const prefix = modifiers.filter((item) => item.name === "prefix").map((item) => index.stringOf(item.args[0], module) ?? "").join("/");
           const body = callback && (unwrapExpression(callback) as ts.ArrowFunction | ts.FunctionExpression).body;
-          if (body) visit(body, joinRoutePaths(base, prefix));
+          if (body) visit(body, joinRoutePaths(base, prefix), applied());
         } else if (VERBS.has(call.name)) {
           const path = index.stringOf(call.args[0], module);
           if (path !== undefined) {
             const method = VERBS.get(call.name);
-            emit(base, path, method ? [method] : undefined, handlerOf(call.args[1], module, index, paths));
+            emit(base, path, method ? [method] : undefined, handlerOf(call.args[1], module, index, paths), applied());
           }
         } else if (call.name === "route") {
           const path = index.stringOf(call.args[0], module);
           const methods = methodList(call.args[1]);
-          if (path !== undefined) emit(base, path, methods, handlerOf(call.args[2], module, index, paths));
+          if (path !== undefined) emit(base, path, methods, handlerOf(call.args[2], module, index, paths), applied());
         } else if (call.name === "on") {
           const path = index.stringOf(call.args[0], module);
           const renders = modifiers.some((item) => item.name === "render" || item.name === "renderInertia");
-          if (path !== undefined && renders) emit(base, path, ["GET"], { file: module.path, kind: "page" });
+          if (path !== undefined && renders) emit(base, path, ["GET"], { file: module.path, kind: "page" }, applied());
         } else if (call.name === "resource" || call.name === "shallowResource") {
-          expandResource(call, modifiers, base);
+          expandResource(call, modifiers, base, outer);
         }
         i = end - 1;
       }
     };
 
-    const expandResource = (call: ChainCall, modifiers: ChainCall[], base: string): void => {
+    const expandResource = (call: ChainCall, modifiers: ChainCall[], base: string, outer: string[]): void => {
       const name = index.stringOf(call.args[0], module);
       if (!name) return;
       const handler = handlerOf(call.args[1], module, index, paths);
@@ -146,11 +155,13 @@ export function detectAdonisRoutes(files: ScannedFile[], graph?: Record<string, 
 
         const signal = handler.controller ? methodSignal(handler.controller, action.name, index) : handler.signal;
         const kind = apiOnly ? "api" : action.name === "create" || action.name === "edit" ? "page" : undefined;
-        emit(base, `${prefix}${action.path}`, action.methods, { ...handler, signal, ...(kind ? { kind } : {}) });
+        const middleware = [...outer, ...modifiers.flatMap((item) => middlewareNames(item, action.name))];
+        const served = handler.controller ? { action: action.name } : {};
+        emit(base, `${prefix}${action.path}`, action.methods, { ...handler, ...served, signal, ...(kind ? { kind } : {}) }, middleware);
       }
     };
 
-    visit(module.source, "/");
+    visit(module.source, "/", []);
   }
 
   return sortRoutes([...routes.values()]);
@@ -167,7 +178,35 @@ type Handler = {
   kind?: "page" | "api";
   /** Module of the controller, to look at one action. */
   controller?: ModuleInfo;
+  action?: string;
 };
+
+const MAX_MIDDLEWARE_TEXT = 60;
+
+/**
+ * Middleware of `.use(auth)` / `.middleware("auth")`. A resource limits it to
+ * some actions with `.use(["store"], auth)`; `action` is the one being emitted.
+ */
+function middlewareNames(call: ChainCall, action?: string): string[] {
+  if (call.name !== "use" && call.name !== "middleware") return [];
+  let args = [...call.args];
+  if (action !== undefined && args.length > 1) {
+    const [first] = args;
+    const only = stringValue(unwrapExpression(first));
+    const listed = only === undefined ? arrayStrings(first) : [only];
+    if (listed.length > 0) {
+      if (!listed.includes("*") && !listed.includes(action)) return [];
+      args = args.slice(1);
+    }
+  }
+  return args.flatMap(function named(expression): string[] {
+    const node = unwrapExpression(expression);
+    if (ts.isArrayLiteralExpression(node)) return node.elements.flatMap(named);
+    if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) return ["inline middleware"];
+    const text = stringValue(node) ?? node.getText().replace(/\s+/g, " ");
+    return [text.length <= MAX_MIDDLEWARE_TEXT ? text : `${text.slice(0, MAX_MIDDLEWARE_TEXT - 1)}…`];
+  });
+}
 
 /** Where a route is handled: `[Controller, "method"]`, `"#controllers/x.method"`, a class, or a closure. */
 function handlerOf(
@@ -213,7 +252,12 @@ function handlerOf(
 
   const controller = file ? index.get(file) : undefined;
   if (!file || !controller) return fallback;
-  return { file, controller, signal: method ? methodSignal(controller, method, index) : PAGE_SIGNAL.test(controller.source.text) };
+  return {
+    file,
+    controller,
+    ...(method ? { action: method } : {}),
+    signal: method ? methodSignal(controller, method, index) : PAGE_SIGNAL.test(controller.source.text)
+  };
 }
 
 function controllerFile(name: string, module: ModuleInfo, index: ModuleIndex): string | undefined {

@@ -497,6 +497,94 @@ test("SvelteKit: load, form actions, inline checks and server hooks", async () =
   });
 });
 
+test("AdonisJS: controller actions carry the middleware of their registration", async () => {
+  await withMap({
+    "package.json": pkg({ "@adonisjs/core": "6.0.0", "@prisma/client": "6.0.0" }),
+    "adonisrc.ts": "export default {};\n",
+    "prisma/schema.prisma": lines("model Post {", "  id Int @id", "}"),
+    "app/services/db.ts": lines('import { PrismaClient } from "@prisma/client";', "export const prisma = new PrismaClient();"),
+    "app/controllers/posts_controller.ts": lines(
+      'import { prisma } from "../services/db.js";',
+      "export default class PostsController {",
+      "  async show({ params, response }: any) {",
+      "    const post = await prisma.post.findFirst({ where: { id: params.id } });",
+      "    if (!post) return response.notFound();",
+      "    return post;",
+      "  }",
+      "  async store({ request }: any) {",
+      "    return prisma.post.create({ data: request.all() });",
+      "  }",
+      "}"
+    ),
+    "start/routes.ts": lines(
+      'import router from "@adonisjs/core/services/router";',
+      'import { middleware } from "./kernel.js";',
+      'const PostsController = () => import("../app/controllers/posts_controller.js");',
+      'router.get("/latest/:id", [PostsController, "show"]);',
+      "router.group(() => {",
+      '  router.resource("posts", PostsController).apiOnly().use(["store"], middleware.admin());',
+      '}).prefix("/api").use(middleware.auth());'
+    ),
+    "start/kernel.ts": "export const middleware = { auth: () => null, admin: () => null };\n"
+  }, (_map, operations) => {
+    const open = operation(operations, "GET /latest/:id");
+    assert.deepEqual(guards(open), []);
+    assert.deepEqual(access(open.data), ["Post.findFirst [id]"]);
+    assert.deepEqual(open.errors, ["404"]);
+
+    const store = operation(operations, "POST /api/posts");
+    assert.deepEqual(guards(store), ["middleware.auth()", "middleware.admin()"]);
+    assert.deepEqual(access(store.data), ["Post.create"]);
+    assert.deepEqual(guards(operation(operations, "GET /api/posts/:id")), ["middleware.auth()"]);
+
+    // The controller has no `destroy`; the middleware still runs.
+    const missing = operation(operations, "DELETE /api/posts/:id");
+    assert.deepEqual(guards(missing), ["middleware.auth()"]);
+    assert.deepEqual(missing.gaps, ["handler not found"]);
+  });
+});
+
+test("Koa and Hono: context errors, status assignments and path middleware", async () => {
+  await withMap({
+    "package.json": pkg({ koa: "2.0.0", "@koa/router": "13.0.0" }),
+    "src/auth.ts": lines(
+      "export async function requireUser(ctx: any, next: any) {",
+      "  if (!ctx.headers.authorization) ctx.throw(401);",
+      "  await next();",
+      "}"
+    ),
+    "src/app.ts": lines(
+      'import Koa from "koa";',
+      'import Router from "@koa/router";',
+      'import { requireUser } from "./auth";',
+      "const router = new Router();",
+      'router.post("/posts", requireUser, async (ctx) => { if (!ctx.request.body) { ctx.status = 422; return; } ctx.body = {}; });',
+      "const app = new Koa();",
+      "app.use(router.routes());"
+    )
+  }, (_map, operations) => {
+    const create = operation(operations, "POST /posts");
+    assert.deepEqual(guards(create), ["requireUser 401"]);
+    assert.deepEqual(create.errors, ["401", "422"]);
+  });
+
+  await withMap({
+    "package.json": pkg({ hono: "4.0.0" }),
+    "src/index.ts": lines(
+      'import { Hono } from "hono";',
+      'import { jwt } from "hono/jwt";',
+      "const app = new Hono();",
+      'app.use("/admin/*", jwt({ secret: "x" }));',
+      'app.get("/admin/stats", (c) => c.text("ok"));',
+      'app.get("/health", (c) => c.text("ok"));',
+      "export default app;"
+    )
+  }, (_map, operations) => {
+    assert.deepEqual(guards(operation(operations, "GET /admin/stats")), ['jwt({ secret: "x" })']);
+    assert.deepEqual(guards(operation(operations, "GET /health")), []);
+  });
+});
+
 test("a helper most operations use is listed once", async () => {
   const routes = ["a", "b", "c", "d", "e", "f"];
   await withMap({

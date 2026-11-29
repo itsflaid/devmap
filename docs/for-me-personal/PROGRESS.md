@@ -1,6 +1,18 @@
 # Progress DevMap
 
-Terakhir diperbarui: 2026-11-29
+Terakhir diperbarui: 2026-11-30
+
+## Update 2026-11-30
+
+### Kartu operasi untuk Koa, Hono dan AdonisJS
+
+- Dicek dengan app kecil per framework. Yang bolong: `ctx.throw(401)` Koa tidak dihitung,
+  middleware Hono yang dipasang di path (`app.use("/admin/*", ...)`) tidak muncul, dan semua
+  handler AdonisJS "not found" karena `file` route menunjuk controller sedangkan registrasinya
+  di `start/routes.ts`.
+- Detector Adonis sekarang menyimpan `action` dan `middleware` di route (termasuk group dan
+  `resource().use(["store"], ...)`), jadi peta operasi tidak perlu menebak registrasinya.
+- 605/605 test, MCP smoke lolos, 12 repo nyata: handler tetap ketemu semua.
 
 ## Update 2026-11-29
 

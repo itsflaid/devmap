@@ -47,8 +47,8 @@ devmap/
 ```
 scanFiles → analyzeFiles → buildDependencyGraph → detectFramework
 → detectRoutes → detectDatabase → extractEntities → detectCapabilities
-→ detectFeatures → inferDomain(optional) → rankCriticalFiles
-→ buildOperationMap
+→ detectFeatures → buildOperationMap → inferDomain(optional)
+→ rankCriticalFiles
 → generateMinimalFlows → save snapshot + agent navigation files
 ```
 

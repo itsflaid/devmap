@@ -3,7 +3,7 @@ import { propertyKeyName, unwindChain, unwrapExpression, walk } from "../detecto
 import type { RouteInfo } from "../detectors/index.js";
 import { joinRoutePaths } from "../detectors/routeUtils.js";
 import {
-  dynamicImportExports,
+  GUARD_NAME,
   middlewareOf,
   moduleExports,
   resolveValue,
@@ -36,6 +36,8 @@ export function resolveEndpoint(
   const source = program.get(file);
   const missing: Resolved = { file, entries: [], wrappers: [], gaps: [HANDLER_NOT_FOUND] };
   if (!source) return missing;
+
+  if (route.action) return controllerMethod(route, source, route.action, program, missing);
 
   return exportedHandler(source, method, program)
     ?? decoratorHandler(source, route.path, method, program)
@@ -148,9 +150,12 @@ function registeredHandler(
   const matches = registrations.filter((registration) => registration.score === best);
   const [match] = matches;
 
-  const outer = [...sharedMiddleware(source, match.call), ...match.middleware];
-  const resolved = controllerAction(match.handler, program, outer)
-    ?? resolveValue(match.handler, match.call.expression, program, outer);
+  const outer = [
+    ...sharedMiddleware(source, match.call),
+    ...pathMiddleware(source, match.call, program),
+    ...match.middleware
+  ];
+  const resolved = resolveValue(match.handler, match.call.expression, program, outer);
   if (matches.length > 1) resolved.gaps.push("several handlers match this path; the first one is shown");
   return resolved;
 }
@@ -227,22 +232,61 @@ function sharedMiddleware(source: ts.SourceFile, route: ts.CallExpression): Wrap
   return found;
 }
 
-/** Adonis `[UsersController, "index"]`, with the controller imported directly or lazily. */
-function controllerAction(handler: ts.Node, program: SourceProgram, outer: Wrapper[]): Resolved | undefined {
-  if (!ts.isArrayLiteralExpression(handler) || handler.elements.length !== 2) return undefined;
-  const [reference, name] = handler.elements;
-  if (!ts.isIdentifier(reference) || !ts.isStringLiteral(name)) return undefined;
+/** Guards mounted on a path of the same router: `app.use("/admin/*", requireAdmin)`. */
+function pathMiddleware(source: ts.SourceFile, route: ts.CallExpression, program: SourceProgram): Wrapper[] {
+  const { root } = unwindChain(route);
+  const path = stringConstant(route.arguments[0], program);
+  if (!ts.isIdentifier(root) || path === undefined) return [];
+  // Express mounts on a prefix; Hono only does so with a wildcard.
+  const exact = /from\s+["']hono["'/]/.test(source.text);
+  const found: Wrapper[] = [];
 
-  for (const declaration of declarationsOf(reference, program)) {
-    const controller = ts.isClassDeclaration(declaration)
-      ? declaration
-      : dynamicImportExports(declaration, program)?.get("default");
-    if (!controller || !ts.isClassDeclaration(controller)) continue;
-    const method = controller.members.find((member): member is ts.MethodDeclaration =>
-      ts.isMethodDeclaration(member) && member.name.getText() === name.text);
-    if (method) return resolveValue(method, method, program, outer);
-  }
-  return undefined;
+  walk(source, (node) => {
+    if (
+      !ts.isCallExpression(node)
+      || !ts.isPropertyAccessExpression(node.expression)
+      || node.expression.name.text !== "use"
+      || !ts.isIdentifier(node.expression.expression)
+      || node.expression.expression.text !== root.text
+      || node.pos >= route.pos
+    ) return;
+    const pattern = stringConstant(node.arguments[0], program);
+    if (pattern === undefined || !covers(pattern, path, exact)) return;
+    found.push(...node.arguments.slice(1).flatMap(middlewareOf)
+      .filter((wrapper) => GUARD_NAME.test(wrapper.label.split("(")[0])));
+  });
+  return found;
+}
+
+function covers(pattern: string, path: string, exact: boolean): boolean {
+  const wildcard = pattern.endsWith("*");
+  const base = pattern.replace(/\*+$/, "").replace(/\/+$/, "");
+  return path === base || ((wildcard || !exact) && path.startsWith(`${base}/`));
+}
+
+/** A route that names its controller method, with the middleware of its registration. */
+function controllerMethod(
+  route: RouteInfo,
+  source: ts.SourceFile,
+  name: string,
+  program: SourceProgram,
+  missing: Resolved
+): Resolved {
+  const declaration = moduleExports(source, program).get("default");
+  const method = declaration && ts.isClassDeclaration(declaration)
+    ? declaration.members.find((member): member is ts.MethodDeclaration =>
+      ts.isMethodDeclaration(member) && member.name.getText() === name)
+    : undefined;
+  const resolved = method ? resolveValue(method, method, program) : missing;
+  const middleware = [...new Set(route.middleware ?? [])];
+  // Registered middleware runs whether or not the method can be read.
+  return {
+    ...resolved,
+    wrappers: [...middleware, ...resolved.wrappers],
+    guards: middleware
+      .filter((label) => GUARD_NAME.test(label.split("(")[0]))
+      .map((label) => ({ name: label, errors: [] }))
+  };
 }
 
 /** Nest: the controller method whose decorators compose to this path. */

@@ -134,6 +134,12 @@ export const output = {
     console.log(color(message, "gray"));
   },
 
+  /** Text printed as it is, such as an operation card. */
+  plain(content: string): void {
+    if (isJsonOutput()) return;
+    console.log(content);
+  },
+
   codeBlock(content: string): void {
     if (isJsonOutput()) return;
     console.log(color(content, "gray"));

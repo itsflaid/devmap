@@ -195,6 +195,35 @@ test("React Router v7 flatRoutes() pulls in the file-name convention", async () 
   });
 });
 
+test("React Router v7 follows remix-flat-routes through the Remix config adapter", async () => {
+  await withProject({
+    "package.json": pkg({
+      dependencies: { "react-router": "7.0.0", react: "19.0.0", "react-dom": "19.0.0" },
+      devDependencies: { "@react-router/dev": "7.0.0", "remix-flat-routes": "0.8.0" }
+    }),
+    "app/routes.ts": [
+      "import { remixRoutesOptionAdapter } from '@react-router/remix-routes-option-adapter';",
+      "import { flatRoutes } from 'remix-flat-routes';",
+      "export default remixRoutesOptionAdapter((defineRoutes) => {",
+      "  return flatRoutes('pages', defineRoutes, { ignoredRouteFiles: ['**/.*'] });",
+      "});"
+    ].join("\n"),
+    "app/pages/_index.tsx": page,
+    "app/pages/_auth+/signin.tsx": page,
+    "app/pages/t.$team+/documents.$id.tsx": page,
+    "app/pages/_internal+/[__print]+/audit.tsx": page,
+    "app/pages/api+/health.ts": "export async function loader() { return null; }\n"
+  }, async (root) => {
+    assert.deepEqual(await routeTable(root), [
+      "api /api/health [GET] app/pages/api+/health.ts",
+      "page / app/pages/_index.tsx",
+      "page /__print/audit app/pages/_internal+/[__print]+/audit.tsx",
+      "page /signin app/pages/_auth+/signin.tsx",
+      "page /t/:team/documents/:id app/pages/t.$team+/documents.$id.tsx"
+    ]);
+  });
+});
+
 test("TanStack Router reads each route's own id; the generated tree is not a route", async () => {
   await withProject({
     "package.json": pkg({

@@ -36,7 +36,7 @@ export function languageLabel(language: ProjectLanguage): string {
 }
 
 /** Server-side languages DevMap reads heuristically. Only used to say what a project is NOT JS/TS. */
-const OTHER_LANGUAGE_EXTENSIONS: ReadonlyArray<readonly [ProjectLanguage, readonly string[]]> = [
+export const OTHER_LANGUAGE_EXTENSIONS: ReadonlyArray<readonly [ProjectLanguage, readonly string[]]> = [
   ["php", [".php"]],
   ["python", [".py"]],
   ["ruby", [".rb"]],

@@ -1,6 +1,40 @@
 # Progress DevMap
 
-Terakhir diperbarui: 2026-11-06
+Terakhir diperbarui: 2026-11-29
+
+## Update 2026-11-29
+
+### Peta operasi, `devmap trace` dan `devmap data` — branch `feat/operation-map`
+
+Langkah 1 dari perombakan context: fitur (nama + daftar file) paling sering salah, jadi
+snapshot sekarang juga punya `operations`, satu kartu per hal yang bisa dipicu (endpoint,
+prosedur tRPC, halaman, server action). Fitur belum disentuh.
+
+Selesai:
+
+- `analyzers/operations/`: program TypeScript in-memory di atas file hasil scan, lalu tiap handler
+  diikuti sampai 6 panggilan: cek akses, baca/tulis data (Prisma, Drizzle, TypeORM, Supabase) dengan
+  key `where`, error, pemanggil di UI, halaman, dan bagian yang tidak terbaca (`partial`).
+- CLI `trace` dan `data`, tool MCP `devmap_trace` dan `devmap_data` (9 tool, 10 dengan `--allow-ai`).
+- Route: halaman Remix flat routes (documenso 166 → 303 route), prefix mount Express
+  (`/api/...`), warning kalau sebagian besar kode di luar JS/TS.
+
+Keputusan:
+
+- Fitur tidak dihapus sebelum ada benchmark. Urutan berikutnya: (2) benchmark tanpa context vs
+  fitur vs peta operasi, (3) pindahkan map/flow/impact/onboarding dan pendekkan blok AGENTS,
+  (4) hapus fitur (breaking), (5) catatan "why".
+- Kartu lebih baik kosong daripada salah. Middleware global tidak diikuti, hanya dicatat di
+  `notes`; "no check found" bukan berarti publik.
+- `screens` hanya dihitung dari panggilan yang dijalankan browser; dasarnya import per nama,
+  bukan alur klik, jadi provider bersama masih bisa memperluas daftarnya.
+
+Sisa:
+
+- Naik versi dan publish menunggu konfirmasi. `trace`/`data` tidak ada di 0.9.4.
+- Docs publik dan landing page di PR terpisah supaya bisa di-merge saat rilis.
+- Belum diikuti: implementasi di balik interface, auto-import `server/utils` Nuxt, URL client yang
+  dirakit saat runtime (client hasil generate umami hampir tidak tersambung ke halaman), raw SQL.
 
 ## Update 2026-11-06
 

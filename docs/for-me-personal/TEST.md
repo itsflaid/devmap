@@ -15,6 +15,38 @@ Ada beberapa versi DevMap yang dapat diuji:
 | npm link | CLI global sementara | Menguji command `devmap` dari folder mana pun |
 | CI/runtime | OS dan versi Node berbeda | Verifikasi lintas platform sebelum release |
 
+## Peta operasi (2026-11-29)
+
+```bash
+cd packages/cli
+node --import tsx --test test/operations.test.ts   # 11 test
+pnpm test                                          # seluruh suite + typecheck (603 pass)
+pnpm build && node test/mcp-smoke.mjs              # "MCP smoke test passed (9 tools)."
+cd ../.. && pnpm test:package-e2e
+```
+
+Alur manual di project nyata:
+
+```bash
+node packages/cli/dist/index.js analyze --fresh /path/project
+cd /path/project
+node /path/packages/cli/dist/index.js trace                 # daftar semua operasi
+node /path/packages/cli/dist/index.js trace /api/posts      # kartu
+node /path/packages/cli/dist/index.js data                  # model + jumlah baca/tulis
+node /path/packages/cli/dist/index.js data Post --writes
+```
+
+Yang harus dicek manual (bandingkan dengan source):
+
+1. `access`: nama guard benar; kartu "no check found" memang tidak punya cek di handler, wrapper,
+   atau middleware route (middleware global ada di `note:`).
+2. `reads`/`writes`: key `where` cocok dengan query di baris yang disebut.
+3. `screens`: tidak ada halaman yang terhubung hanya lewat library server atau barrel.
+4. Dua kali analyze menghasilkan `operations` yang sama persis.
+
+Hasil run terakhir (waktu hanya untuk peta operasi): umami 3,6 s, dub 5,7 s, documenso 7,1 s;
+semua handler endpoint dan prosedur ditemukan di 9 repo JS/TS yang punya route.
+
 ## Uji di repo populer (2026-11-06)
 
 Memastikan analyzer stabil dan tidak mengarang di project yang tidak dikenal.
@@ -51,7 +83,7 @@ pnpm test:package-e2e
 ```
 
 Hasil yang diharapkan: semua hijau; smoke test mencetak
-`MCP smoke test passed (7 tools).` (tanpa `--allow-ai` tidak ada `devmap_explain`).
+`MCP smoke test passed (9 tools).` (tanpa `--allow-ai` tidak ada `devmap_explain`).
 
 Alur manual (belum dijalankan dengan client sungguhan, hanya JSON-RPC mentah):
 

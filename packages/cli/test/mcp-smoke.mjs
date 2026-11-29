@@ -27,10 +27,14 @@ try {
   await mkdir(join(projectRoot, "src"), { recursive: true });
   await writeFile(
     join(projectRoot, "package.json"),
-    JSON.stringify({ name: "mcp-smoke-app", version: "1.0.0" })
+    JSON.stringify({ name: "mcp-smoke-app", version: "1.0.0", dependencies: { express: "^5.0.0" } })
   );
   await writeFile(join(projectRoot, "src", "index.ts"), 'import { greet } from "./greet";\nconsole.log(greet());\n');
   await writeFile(join(projectRoot, "src", "greet.ts"), 'export const greet = () => "hello";\n');
+  await writeFile(
+    join(projectRoot, "src", "server.ts"),
+    'import express from "express";\nimport { greet } from "./greet";\nconst app = express();\napp.get("/greet", (req, res) => res.send(greet()));\n'
+  );
 
   const transport = new StdioClientTransport({
     command: process.execPath,
@@ -46,6 +50,8 @@ try {
   const names = tools.map((tool) => tool.name);
   for (const expected of [
     "devmap_overview",
+    "devmap_trace",
+    "devmap_data",
     "devmap_map",
     "devmap_flow",
     "devmap_routes",
@@ -76,6 +82,13 @@ try {
   assert.equal(overview.isError, false);
   assert.ok(overview.data.stats.totalFiles >= 2);
   assert.equal(overview.data.snapshot.stale, false);
+
+  const trace = await client.callTool({ name: "devmap_trace", arguments: { target: "GET /greet" } });
+  assert.notEqual(trace.isError, true);
+  assert.match(trace.content[0].text, /^GET \/greet\n {2}file {5}src\/server\.ts:4/);
+  assert.match(trace.content[0].text, /snapshot\.stale: false/);
+  const models = await client.callTool({ name: "devmap_data", arguments: {} });
+  assert.match(models.content[0].text, /No data access was found/);
 
   const impact = await call("devmap_impact", { file: "src/greet.ts", depth: 2 });
   assert.equal(impact.isError, false);

@@ -356,7 +356,7 @@ test("the real MCP self-check starts the server and lists every tool", async () 
   try {
     const health = await checkMcpServer(projectRoot);
     assert.equal(health.ok, true, health.error);
-    assert.equal(health.tools, 7);
+    assert.equal(health.tools, 9);
   } finally {
     await rm(projectRoot, { recursive: true, force: true });
   }

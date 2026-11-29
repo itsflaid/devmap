@@ -4,6 +4,21 @@ All notable changes to DevMap are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Operation map in the snapshot (`operations`): one card for each endpoint, tRPC procedure, page and
+  server action, with its file and line, wrappers, access checks, data reads and writes with their
+  `where` keys, error codes, the UI files and pages that call it, and what could not be followed.
+  Reads Prisma, Drizzle, TypeORM, Supabase and the presence of raw SQL. Features are unchanged
+- `devmap trace [target]` and `devmap data [model]`, and the MCP tools `devmap_trace` and
+  `devmap_data` (9 tools, 10 with `--allow-ai`)
+- A warning when much of the source is in a language DevMap does not map
+
+### Fixed
+
+- Remix flat routes behind an adapter and routes with escaped underscores are detected
+- Express routers keep the prefix they are mounted under (`app.use("/api", router)`)
+
 ### Planned
 
 - Go, Java, C# and PHP (PSR-4) import resolution, after JS/TS is mature

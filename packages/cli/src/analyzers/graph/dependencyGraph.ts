@@ -24,6 +24,36 @@ const IMPORT_RE = new RegExp(
   "g"
 );
 
+/** The local file an import specifier points at, or `null` for packages and misses. */
+export type ImportResolver = (fromPath: string, specifier: string) => string | null;
+
+export function createImportResolver(
+  files: ScannedFile[],
+  aliasMappings: AliasMapping[] = []
+): ImportResolver {
+  const localPaths = new Set(files.map((file) => file.path));
+  const packages = indexPackages(readPackageManifests(files));
+
+  return (fromPath, rawSpecifier) => {
+    // Bundler suffixes (`./icon.svg?react`, `./worker.ts?worker`) are not part of the file name.
+    const specifier = stripQuery(rawSpecifier);
+
+    if (specifier.startsWith(".")) return resolveImport(fromPath, specifier, localPaths);
+
+    // package.json "imports": `#internal/db` is local by definition. Other
+    // `#` specifiers (Nuxt's `#shared/...`) are aliases and fall through.
+    if (specifier.startsWith("#")) {
+      const resolved = resolveSubpathImport(specifier, fromPath, packages, localPaths);
+      if (resolved) return resolved;
+    }
+
+    const candidates = resolveAliasCandidates(specifier, aliasMappings, fromPath);
+    return (candidates.length > 0 ? firstResolved(candidates, localPaths) : null)
+      // A package that lives in this repo (workspace member): import by name.
+      ?? resolveWorkspaceSpecifier(specifier, packages, localPaths);
+  };
+}
+
 export function buildDependencyGraph(
   files: ScannedFile[],
   analyses: Record<string, FileAnalysis> = {},
@@ -31,7 +61,7 @@ export function buildDependencyGraph(
 ): { graph: FileGraph; diagnostics: DependencyGraphDiagnostics } {
   const graph: FileGraph = {};
   const localPaths = new Set(files.map((file) => file.path));
-  const packages = indexPackages(readPackageManifests(files));
+  const resolve = createImportResolver(files, aliasMappings);
   const diagnostics: DependencyGraphDiagnostics = {
     unresolvedAliases: [],
     parserFallbacks: [],
@@ -44,49 +74,22 @@ export function buildDependencyGraph(
 
     const importSpecifiers = analyses[file.path]?.imports ?? findImportSpecifiers(file.content);
     for (const rawSpecifier of importSpecifiers) {
-      // Bundler suffixes (`./icon.svg?react`, `./worker.ts?worker`) are not
-      // part of the file name.
+      const resolved = resolve(file.path, rawSpecifier);
+      if (resolved) {
+        if (resolved !== file.path) edges.add(resolved);
+        continue;
+      }
+
       const specifier = stripQuery(rawSpecifier);
+      if (specifier.startsWith(".")) continue;
 
-      if (specifier.startsWith(".")) {
-        const resolved = resolveImport(file.path, specifier, localPaths);
-        if (resolved && resolved !== file.path) {
-          edges.add(resolved);
-        }
-        continue;
-      }
-
-      // package.json "imports": `#internal/db` is local by definition. Other
-      // `#` specifiers (Nuxt's `#shared/...`) are aliases and fall through.
-      if (specifier.startsWith("#")) {
-        const resolved = resolveSubpathImport(specifier, file.path, packages, localPaths);
-        if (resolved) {
-          if (resolved !== file.path) edges.add(resolved);
-          continue;
-        }
-      }
-
-      const candidates = resolveAliasCandidates(specifier, aliasMappings, file.path);
-      const aliasResolved = candidates.length > 0 ? firstResolved(candidates, localPaths) : null;
-      if (aliasResolved) {
-        if (aliasResolved !== file.path) edges.add(aliasResolved);
-        continue;
-      }
-
-      // A package that lives in this repo (workspace member): import by name.
-      const workspaceResolved = resolveWorkspaceSpecifier(specifier, packages, localPaths);
-      if (workspaceResolved) {
-        if (workspaceResolved !== file.path) edges.add(workspaceResolved);
-        continue;
-      }
-
-      if (candidates.length > 0) {
+      if (resolveAliasCandidates(specifier, aliasMappings, file.path).length > 0) {
         if (isDeclaredAlias(specifier, aliasMappings, file.path)) {
           diagnostics.unresolvedAliases.push({ file: file.path, specifier });
         }
       } else if (file.path.endsWith(".py")) {
-        const resolved = resolvePythonModule(specifier, localPaths);
-        if (resolved && resolved !== file.path) edges.add(resolved);
+        const target = resolvePythonModule(specifier, localPaths);
+        if (target && target !== file.path) edges.add(target);
       }
       // Non-relative, non-alias imports are silently skipped (npm packages etc.)
     }

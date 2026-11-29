@@ -13,6 +13,8 @@ const HEALTH_TIMEOUT_MS = 5_000;
 
 const EXPECTED_TOOLS = [
   "devmap_overview",
+  "devmap_trace",
+  "devmap_data",
   "devmap_map",
   "devmap_flow",
   "devmap_routes",

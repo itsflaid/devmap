@@ -21,15 +21,16 @@ devmap/
 │   │   │   ├── detectors/ ← Framework, routes, database, services, capabilities
 │   │   │   ├── features/  ← Feature detection, merge, similarity
 │   │   │   ├── inference/ ← Domain inference (AI), ownership topology
+│   │   │   ├── operations/ ← Operation map: what each endpoint, procedure, page and action does
 │   │   │   ├── pipeline/  ← Orchestrator (projectMap.ts), analyzer registry, metadata
 │   │   │   └── registry/  ← Feature signal vocabulary (18 files)
 │   │   ├── ai/            ← Provider abstraction (Groq, OpenRouter, Custom)
 │   │   ├── cache/         ← Snapshot, file hash, agent navigation files
-│   │   ├── commands/      ← Command handlers (init, analyze, map, flow, explain, onboarding, config, doctor, mcp)
+│   │   ├── commands/      ← Command handlers (init, analyze, map, trace, data, flow, explain, onboarding, config, doctor, mcp)
 │   │   ├── mcp/           ← MCP server: tools, resources, prompts, snapshot provider, refresher + lock
 │   │   ├── onboarding/    ← Onboarding model and builder
 │   │   └── utils/         ← Config, errors, output, prompts, markdown renderer
-│   ├── test/              ← 54 test files (`*.test.ts`, auto-discovered by `run-tests.ts`) + `mcp-smoke.mjs`, `package-e2e.mjs`
+│   ├── test/              ← 55 test files (`*.test.ts`, auto-discovered by `run-tests.ts`) + `mcp-smoke.mjs`, `package-e2e.mjs`
 │   └── package.json
 ├── apps/web/              ← Astro marketing site (unrelated to CLI)
 ├── docs/                  ← Public documentation
@@ -47,6 +48,7 @@ devmap/
 scanFiles → analyzeFiles → buildDependencyGraph → detectFramework
 → detectRoutes → detectDatabase → extractEntities → detectCapabilities
 → detectFeatures → inferDomain(optional) → rankCriticalFiles
+→ buildOperationMap
 → generateMinimalFlows → save snapshot + agent navigation files
 ```
 
@@ -67,13 +69,14 @@ Everything else (files, graph, routes, features, flows, critical files) is 100% 
 | CLI entry | `src/index.ts` | Commander program, command dispatch |
 | Pipeline orchestrator | `src/analyzers/pipeline/projectMap.ts` | `createProjectMap()` — core 15-step pipeline |
 | Route detectors | `src/analyzers/detectors/routeDetector.ts` (+ `remix`, `reactRouter`, `tanstack`, `expo`, `hono`, `client`, `solidStart`, `qwik`, `angular`, `elysia`, `koa`, `adonis`, `nest`, `trpc` modules, shared `routeUtils.ts`, `astUtils.ts`, `moduleBindings.ts`) | `detectRoutes()` — per-framework route extraction; newer detectors find their own projects so monorepos get every frontend |
+| Operation map | `src/analyzers/operations/index.ts` | `buildOperationMap()` — follows each handler for checks, data access, errors and callers; `query.ts`/`format.ts` answer `trace` and `data` |
 | Analyzer registry | `src/analyzers/pipeline/analyzerRegistry.ts` | `AnalyzerRegistry.analyze` — first-supports-wins |
 | Feature detector | `src/analyzers/features/featureDetector.ts` | 4-source feature merge via similarity engine |
 | Feature similarity | `src/analyzers/features/featureSimilarity.ts` | Weighted Jaccard/trigram scoring (threshold 0.35) |
 | Domain inference | `src/analyzers/inference/domainInference.ts` | AI call — structured metadata only |
 | Snapshot enrichment | `src/ai/snapshotEnrichment.ts` | AI call — file purposes + feature terms |
 | Agent navigation | `src/cache/agentNavigation.ts` | `writeAgentNavigationFiles()` — index.json + features/*.json |
-| MCP server | `src/mcp/server.ts` | `createDevmapServer()` — tools (`devmap_overview/map/flow/routes/impact/find/analyze`, `devmap_explain` only with `--allow-ai`), resources, prompts |
+| MCP server | `src/mcp/server.ts` | `createDevmapServer()` — tools (`devmap_overview/trace/data/map/flow/routes/impact/find/analyze`, `devmap_explain` only with `--allow-ai`), resources, prompts |
 | MCP queries | `src/mcp/queries.ts` | Pure read-only queries over a `ProjectMap` (overview, routes, impact, find) |
 | MCP snapshot provider | `src/mcp/snapshotProvider.ts` | mtime-cached snapshot, TTL-cached staleness, opt-in auto-refresh |
 | MCP refresher | `src/mcp/refresh.ts` | Single-flight analysis; holds `.devmap/analyze.lock` (lock code in `src/cache/analysisLock.ts`) |
@@ -88,8 +91,20 @@ project(ProjectMetadata), stats, entryPoints, criticalFiles,
 routes, apiRoutes, externalServices, database?,
 features, entityGraph?, capabilities?, domain?, ownership?,
 flows, onboarding, changeImpact, warnings?,
-dependencies, fileGraph(imports), ai?, fileIndex
+dependencies, fileGraph(imports), ai?, fileIndex, operations?
 ```
+
+### OperationMap
+
+```
+operations: id, kind(endpoint|procedure|page|action), method?, path, file, line?, wrappers,
+            guards, calls, data(model, operation, access, filter?, via?), errors,
+            callers, screens, uses?, gaps
+shared:     helpers used by most operations, listed once
+notes:      project-wide checks that are not followed (middleware, hooks, global guards)
+```
+
+`filter` is empty for a Prisma query without `where`. Older snapshots have no `operations`.
 
 ### FileIndexEntry
 
@@ -129,7 +144,7 @@ Order for a non-relative specifier: `#subpath` (package.json `imports`) → tsco
 
 ## Testing
 
-54 test files in `packages/cli/test/`. Key covered areas:
+55 test files in `packages/cli/test/`. Key covered areas:
 - Analyzers, AI clients, agent navigation, entity extractors (Prisma, Drizzle, SQL, route hints; `capability-grounding` covers resource naming, read-only stats/report endpoints and the Payments signal)
 - Dependency graph: aliases, workspace packages, `#imports`, Nuxt auto-imports/aliases, entry points (`graph-resolution`, `dependency-graph-alias`, `js-ts-ecosystem`, `js-ts-frameworks`)
 - Feature similarity/merge, frontend features, framework routes (`framework-routes`; Remix/React Router/TanStack/Expo/Hono and bundler aliases in `js-ts-frameworks`; client-side routers, Hono factories, Next normalization and critical-file ranking in `js-ts-gaps`; SolidStart, Qwik City, Angular, Elysia, Koa, AdonisJS and constant-resolved paths in `js-ts-more-frameworks`), detector fixes
@@ -138,6 +153,7 @@ Order for a non-relative specifier: `#subpath` (package.json `imports`) → tsco
 - Commands (init, analyze, map, flow, explain, onboarding, config, doctor); `analyze-lock` covers `devmap analyze` holding `.devmap/analyze.lock`
 - MCP server (`core-api`, `mcp-server`, `mcp-freshness`, `mcp-explain`): tools, resources, prompts, stale/missing snapshots, auto-refresh and lock, offline-never-touches-AI, stdio process with a clean protocol stream. `test/mcp-smoke.mjs` runs the compiled `dist/` as a server (CI and publish workflow)
 - Utils (markdown terminal, JSON output, prompts, errors)
+- Operation map and `trace`/`data` (`operations`): guards, filters, callers and screens across Next.js, Express, tRPC, NestJS and SvelteKit
 
 **No dedicated unit tests**: capability detector (exercised through feature/onboarding tests), cache layer internals. Domain inference is covered by `analyze-ai`; the pipeline orchestrator, service detector, filter engine, dependency graph builder and entry point detector are covered by `analyzers`, `graph-resolution` and `js-ts-ecosystem`.
 
@@ -181,6 +197,7 @@ MCP server (after `pnpm build:cli`): `node packages/cli/test/mcp-smoke.mjs`.
 
 ## Known Limitations
 
+- Operation map: global middleware, hooks and Nest `MiddlewareConsumer` are only noted; implementations behind interfaces, Nuxt auto-imported server utils, raw SQL tables and client URLs assembled at runtime are not followed; calls stop 6 deep; `screens` and `uses` are import-based, so a shared provider can widen them
 - A file with a line over 50,000 characters (a one-line bundle) is listed with low confidence and no symbols or imports: ts-morph's comment scan is quadratic on such a line
 
 - In-memory graph, rebuilt fully on every analyze run — no incremental analysis
@@ -197,6 +214,9 @@ MCP server (after `pnpm build:cli`): `node packages/cli/test/mcp-smoke.mjs`.
 
 ## Engineering Notes
 
+- The operation map parses only `isArchitectureSource` files into an in-memory TypeScript program that resolves imports like the dependency graph; each function body is read once and cached. A handler that fails is marked partial, and a failed map is a warning, never a failed analysis
+- A card must prefer silence over a wrong claim: what is not followed goes in `gaps`. "no check found" does not mean public
+- `screens` come from calls the browser makes (`callers.ts`): named imports point at the declaring file so barrels do not spread, the walk ends at `"use server"`/`server-only` modules, and a page counts only through browser code or when the call is in its own file
 - All commands take a Dependencies object for testability
 - `runSafely` wrapper handles errors and sets process.exitCode
 - `AsyncLocalStorage` used for output mode (human/json)

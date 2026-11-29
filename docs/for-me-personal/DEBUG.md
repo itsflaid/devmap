@@ -1,6 +1,6 @@
 # Catatan Debugging DevMap
 
-Terakhir diperbarui: 2026-10-31
+Terakhir diperbarui: 2026-11-29
 
 Dokumen ini menyimpan masalah teknis yang pernah ditemukan selama development
 DevMap. Tujuannya supaya penyebab, solusi, dan cara verifikasinya tidak perlu
@@ -1732,3 +1732,43 @@ test, dan baru setelah test MCP ada.
   walau kode analyzer sudah berubah. Saat memverifikasi dari source, hapus `.devmap/` atau pakai
   `--fresh`.
 - Filter file test sebaiknya satu titik di `detectRoutes`, bukan diulang di tiap detector.
+
+---
+
+## Peta operasi menyambungkan halaman ke endpoint yang tidak dipanggilnya
+
+**Tanggal:** 2026-11-29
+
+### Gejala
+
+Di dub, halaman undangan (`/invites/[code]`) tercatat memakai `POST /api/links` dan belasan
+endpoint lain. `GET /api` punya pemanggil padahal tidak ada yang memanggilnya.
+
+### Akar masalah
+
+- `screens` dihitung dari graph import per file. Satu import dari barrel (`@dub/ui`) menarik
+  semua komponen di barrel itu.
+- Library server (`lib/auth`, workflow) menyebut URL endpoint, lalu ikut terhubung ke setiap
+  halaman yang mengimpornya.
+- String `"/api/"` di `startsWith`/`replace`, key tipe OpenAPI dan alamat redirect OAuth dianggap
+  panggilan.
+
+### Solusi
+
+- Import bernama diarahkan ke file yang mendeklarasikan namanya (`declaringImports`).
+- Halaman hanya dihitung kalau panggilan ada di file halaman itu sendiri atau jalur import-nya
+  melewati kode browser; jalur berhenti di modul `"use server"` / `server-only`.
+- Perbandingan path, key tipe, contract generated di folder route, dan URL absolut di nilai
+  level modul tidak membuka jalur ke halaman.
+
+### Verifikasi
+
+Test `screens follow calls the browser makes...` di `test/operations.test.ts`; jalankan ulang di
+dub dan documenso lalu bandingkan `screens` dengan source.
+
+### Pelajaran
+
+- Graph import file cukup untuk impact analysis, terlalu kasar untuk menyebut "halaman ini
+  memanggil endpoint itu". Cek hasil di monorepo dengan barrel, bukan hanya fixture kecil.
+- URL builder di dalam fungsi (avatar, download) memang dipakai pengimpornya; konstanta config
+  server tidak. Aturan yang hanya melihat bentuk URL membuang keduanya.

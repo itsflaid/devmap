@@ -26,7 +26,7 @@ const PLAIN_WRAPPERS = new Set([
   "defineEventHandler", "eventHandler", "defineCachedEventHandler", "cachedEventHandler"
 ]);
 const MAX_LABEL = 80;
-const GUARD_NAME = /auth|session|jwt|guard|protect|permission|role|require|login|admin/i;
+export const GUARD_NAME = /auth|session|jwt|guard|protect|permission|role|require|login|admin/i;
 
 export const compact = (text: string): string => text.replace(/\s+/g, " ").trim();
 

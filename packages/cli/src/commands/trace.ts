@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { formatModels, formatModelUsage, formatOperations } from "../analyzers/operations/format.js";
 import {
+  declaredModels,
   findOperations,
   modelUsage,
   resolveModel,
@@ -147,8 +148,7 @@ export async function runData(model: string | undefined, options: DataOptions): 
   const map = operationMapOf(snapshot);
   const meta = { generatedAt: snapshot.generatedAt, stale };
   const entities = snapshot.entityGraph?.entities ?? [];
-  // Entities guessed from route names are not models the code declares.
-  const declared = snapshot.entityGraph?.source === "route-hint" ? [] : snapshot.entityGraph?.entityNames ?? [];
+  const declared = declaredModels(snapshot.entityGraph);
   const query = model?.trim();
 
   if (!query) {

@@ -1,6 +1,28 @@
 # Progress DevMap
 
-Terakhir diperbarui: 2026-11-29
+Terakhir diperbarui: 2026-11-30
+
+## Update 2026-11-30
+
+### Output `.devmap` mengarah ke peta operasi — branch `feat/operation-map`
+
+- `index.json` punya bagian `operations` (jumlah, daftar model, `notes`, perintah) dan
+  instruksinya menyuruh agent pakai `devmap trace` / `devmap data` dulu.
+- Blok `AGENTS.md` dari `init` dan `DEVMAP.md` ikut diubah. Blok yang sudah ada tidak ditimpa;
+  user lama tetap diarahkan lewat `index.json` yang dibuat ulang tiap `analyze`.
+- Kartu tidak ditulis per file: ditanya lewat perintah supaya context hemat. `features/*.json`
+  masih ditulis.
+- PR #153 sudah di-merge sebelum perbaikan framework masuk, jadi perbaikan itu ikut PR baru.
+
+### Kartu operasi untuk Koa, Hono dan AdonisJS
+
+- Dicek dengan app kecil per framework. Yang bolong: `ctx.throw(401)` Koa tidak dihitung,
+  middleware Hono yang dipasang di path (`app.use("/admin/*", ...)`) tidak muncul, dan semua
+  handler AdonisJS "not found" karena `file` route menunjuk controller sedangkan registrasinya
+  di `start/routes.ts`.
+- Detector Adonis sekarang menyimpan `action` dan `middleware` di route (termasuk group dan
+  `resource().use(["store"], ...)`), jadi peta operasi tidak perlu menebak registrasinya.
+- 605/605 test, MCP smoke lolos, 12 repo nyata: handler tetap ketemu semua.
 
 ## Update 2026-11-29
 

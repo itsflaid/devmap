@@ -455,11 +455,11 @@ test("project map summarizes a Next.js fixture", async () => {
   assert.equal(projectMap.version, "1");
   assert.deepEqual(projectMap.agentInstructions, {
     navigationPolicy: "index-first",
-    defaultMode: "feature-map-first",
+    defaultMode: "operation-map-first",
     maxInitialFiles: 3,
     missingSnapshotAction: "run-devmap-analyze",
     staleSnapshotAction: "run-devmap-analyze-fresh",
-    fallbackRule: "Read snapshot.json only when index.json and feature maps are insufficient; inspect extra source only when exact implementation is required."
+    fallbackRule: "Ask the operation map first (devmap trace, devmap data), then index.json and feature maps. Read snapshot.json only when those are insufficient; inspect extra source only when exact implementation is required."
   });
   assert.match(projectMap.fingerprint, /^[a-f0-9]{32}$/);
   assert.equal(projectMap.framework, "nextjs");

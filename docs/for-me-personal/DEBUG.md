@@ -1772,3 +1772,23 @@ dub dan documenso lalu bandingkan `screens` dengan source.
   memanggil endpoint itu". Cek hasil di monorepo dengan barrel, bukan hanya fixture kecil.
 - URL builder di dalam fungsi (avatar, download) memang dipakai pengimpornya; konstanta config
   server tidak. Aturan yang hanya melihat bentuk URL membuang keduanya.
+
+## Note palsu "applies middleware" di repo DevMap sendiri (2026-11-30)
+
+### Gejala
+
+`devmap analyze` di repo ini menulis note bahwa `analyzers/operations/index.ts` memasang
+middleware NestJS, padahal file itu hanya menyebut namanya dalam string.
+
+### Akar masalah
+
+`projectNotes` mencocokkan teks `MiddlewareConsumer` dan `.forRoutes(` di file mana pun.
+
+### Solusi
+
+Note Nest hanya untuk file yang mengimpor `@nestjs/common` atau `@nestjs/core`. Ada test di
+`test/operations.test.ts`.
+
+### Pelajaran
+
+Jalankan analyzer di repo sendiri: kode analyzer penuh dengan nama yang dicarinya.

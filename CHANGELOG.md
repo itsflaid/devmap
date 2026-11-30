@@ -9,10 +9,21 @@ All notable changes to DevMap are documented in this file.
 - Operation map in the snapshot (`operations`): one card for each endpoint, tRPC procedure, page and
   server action, with its file and line, wrappers, access checks, data reads and writes with their
   `where` keys, error codes, the UI files and pages that call it, and what could not be followed.
-  Reads Prisma, Drizzle, TypeORM, Supabase and the presence of raw SQL. Features are unchanged
+  Reads Prisma, Drizzle, TypeORM, Supabase and the presence of raw SQL. Features are unchanged.
+  AdonisJS routes now carry the controller `action` and the `middleware` named where they are
+  registered
 - `devmap trace [target]` and `devmap data [model]`, and the MCP tools `devmap_trace` and
   `devmap_data` (9 tools, 10 with `--allow-ai`)
 - A warning when much of the source is in a language DevMap does not map
+
+### Changed
+
+- Agents are sent to the operation map first. `.devmap/index.json` gains an `operations` section
+  (counts, data models, notes on checks that are not followed, and the commands to ask with), and its
+  `agentInstructions`, the block `devmap init` writes into `AGENTS.md` and `DEVMAP.md` name
+  `devmap trace` and `devmap data`. `.devmap/features/*.json` is still written. `init` never rewrites
+  an existing block or `DEVMAP.md`; `index.json` is regenerated on every `analyze`
+- `snapshot.json` `agentInstructions.defaultMode` is `operation-map-first` when operations were found
 
 ### Fixed
 

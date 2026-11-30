@@ -235,6 +235,8 @@ const AVAILABLE_COMMANDS = new Set([
   "map",
   "flow",
   "explain",
+  "trace",
+  "data",
 ]);
 
 type GoDeeperEntry = {
@@ -245,6 +247,8 @@ type GoDeeperEntry = {
 };
 
 const GO_DEEPER_ENTRIES: GoDeeperEntry[] = [
+  { command: "trace", args: "<route>", en: "see what an endpoint, page or action checks, reads and writes", id: "lihat apa yang dicek, dibaca dan ditulis sebuah endpoint, halaman atau action" },
+  { command: "data", args: "<Model>", en: "see which operations read and write a model", id: "lihat operasi mana yang membaca dan menulis sebuah model" },
   { command: "analyze", args: "<target>", en: "analyze project structure and generate a static map", id: "analisis struktur proyek dan hasilkan peta statis" },
   { command: "doctor", en: "diagnose DevMap setup issues", id: "diagnosis masalah pengaturan DevMap" },
   { command: "config", args: "model <model>", en: "set a model override or restore automatic routing", id: "atur override model atau routing otomatis" },

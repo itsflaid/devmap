@@ -47,8 +47,8 @@ devmap/
 ```
 scanFiles → analyzeFiles → buildDependencyGraph → detectFramework
 → detectRoutes → detectDatabase → extractEntities → detectCapabilities
-→ detectFeatures → inferDomain(optional) → rankCriticalFiles
-→ buildOperationMap
+→ detectFeatures → buildOperationMap → inferDomain(optional)
+→ rankCriticalFiles
 → generateMinimalFlows → save snapshot + agent navigation files
 ```
 
@@ -75,7 +75,7 @@ Everything else (files, graph, routes, features, flows, critical files) is 100% 
 | Feature similarity | `src/analyzers/features/featureSimilarity.ts` | Weighted Jaccard/trigram scoring (threshold 0.35) |
 | Domain inference | `src/analyzers/inference/domainInference.ts` | AI call — structured metadata only |
 | Snapshot enrichment | `src/ai/snapshotEnrichment.ts` | AI call — file purposes + feature terms |
-| Agent navigation | `src/cache/agentNavigation.ts` | `writeAgentNavigationFiles()` — index.json + features/*.json |
+| Agent navigation | `src/cache/agentNavigation.ts` | `writeAgentNavigationFiles()` — index.json (with an `operations` section that points to `trace`/`data`; cards stay in the snapshot) + features/*.json |
 | MCP server | `src/mcp/server.ts` | `createDevmapServer()` — tools (`devmap_overview/trace/data/map/flow/routes/impact/find/analyze`, `devmap_explain` only with `--allow-ai`), resources, prompts |
 | MCP queries | `src/mcp/queries.ts` | Pure read-only queries over a `ProjectMap` (overview, routes, impact, find) |
 | MCP snapshot provider | `src/mcp/snapshotProvider.ts` | mtime-cached snapshot, TTL-cached staleness, opt-in auto-refresh |

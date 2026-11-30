@@ -33,6 +33,10 @@ export type RouteInfo = {
   methods?: string[];
   /** File declaring the handler, when `file` is where its router is mounted. */
   handler?: string;
+  /** Controller method in `file` that serves the route (AdonisJS). */
+  action?: string;
+  /** Middleware named where such a route is registered, outermost first. */
+  middleware?: string[];
 };
 
 /**

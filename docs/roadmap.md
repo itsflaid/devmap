@@ -15,7 +15,7 @@ history of released changes is in [CHANGELOG.md](../CHANGELOG.md).
 
 ## Shipped
 
-**Operation map: `devmap trace` and `devmap data`.** One card per endpoint, tRPC
+**0.10.0: operation map, `devmap trace` and `devmap data`.** One card per endpoint, tRPC
 procedure, page and server action: access checks, data reads and writes with their
 filter keys, errors and callers. Also served as the MCP tools `devmap_trace` and
 `devmap_data`, and the generated agent files point to it. Guide:

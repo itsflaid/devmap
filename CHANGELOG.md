@@ -4,6 +4,14 @@ All notable changes to DevMap are documented in this file.
 
 ## [Unreleased]
 
+### Planned
+
+- Go, Java, C# and PHP (PSR-4) import resolution, after JS/TS is mature
+- Public benchmark results
+- Feedback-driven fixes from the `0.2.0` beta
+
+## [0.10.0] - 2026-11-30
+
 ### Added
 
 - Operation map in the snapshot (`operations`): one card for each endpoint, tRPC procedure, page and
@@ -24,17 +32,13 @@ All notable changes to DevMap are documented in this file.
   `devmap trace` and `devmap data`. `.devmap/features/*.json` is still written. `init` never rewrites
   an existing block or `DEVMAP.md`; `index.json` is regenerated on every `analyze`
 - `snapshot.json` `agentInstructions.defaultMode` is `operation-map-first` when operations were found
+- `devmap analyze` prints how many operations it mapped and how to ask about them, and the "Go
+  deeper" section of `devmap onboarding` lists `trace` and `data`
 
 ### Fixed
 
 - Remix flat routes behind an adapter and routes with escaped underscores are detected
 - Express routers keep the prefix they are mounted under (`app.use("/api", router)`)
-
-### Planned
-
-- Go, Java, C# and PHP (PSR-4) import resolution, after JS/TS is mature
-- Public benchmark results
-- Feedback-driven fixes from the `0.2.0` beta
 
 ## [0.9.4] - 2026-11-12
 
@@ -576,7 +580,8 @@ Initial early beta release.
 - Token-efficiency benchmarks are not yet published
 - External user feedback will be collected after the beta is published
 
-[Unreleased]: https://github.com/itsflaid/devmap/compare/v0.9.4...HEAD
+[Unreleased]: https://github.com/itsflaid/devmap/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/itsflaid/devmap/releases/tag/v0.10.0
 [0.9.4]: https://github.com/itsflaid/devmap/releases/tag/v0.9.4
 [0.9.3]: https://github.com/itsflaid/devmap/releases/tag/v0.9.3
 [0.9.2]: https://github.com/itsflaid/devmap/releases/tag/v0.9.2

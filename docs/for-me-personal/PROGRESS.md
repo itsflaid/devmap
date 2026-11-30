@@ -4,6 +4,14 @@ Terakhir diperbarui: 2026-11-30
 
 ## Update 2026-11-30
 
+### Rilis 0.10.0 — branch `release/0.10.0`
+
+- #154 dan #155 sudah masuk `main`. Versi `package.json` dan `server.json` jadi 0.10.0,
+  CHANGELOG diberi entri 0.10.0, deskripsi npm dan MCP Registry menyebut peta operasi.
+- Publish belum jalan: butuh tag `v0.10.0` di `main` setelah PR rilis di-merge.
+- Docs dan landing page sudah live di `main` sebelum paketnya terbit, jadi tag sebaiknya
+  segera di-push.
+
 ### Docs dan landing page ikut peta operasi — branch `docs/operation-map`
 
 - README, README paket, docs publik, guide (halaman baru 16 dan commands/10) dan halaman

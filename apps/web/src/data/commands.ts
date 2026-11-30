@@ -1,20 +1,23 @@
 /**
- * The nine commands shown in the command explorer.
+ * The eleven commands shown in the command explorer.
  *
  * `out` lines use a one-character prefix for styling:
  *   "§ " section heading   "· " dim / secondary   "+ " highlighted
  *   anything else is plain text; "" is a blank line.
  *
  * Source of the output (`source`):
- *   "real"         captured by running the built CLI (v0.8.3) on this repository
- *                  with no API key, then trimmed. The scratch path is shown as ~/devmap.
+ *   "real"         captured by running the built CLI with no API key, then
+ *                  trimmed. It ran on a copy of this repository (shown as
+ *                  ~/devmap), or on github.com/itsflaid/devnote where `project`
+ *                  says so, because that app has a database and API routes.
  *   "illustrative" the command needs an interactive prompt or an AI provider, so the
  *                  lines are written from the messages in packages/cli/src/commands.
  *
- * To refresh the real ones: build packages/cli, copy the repo somewhere outside git, run
- * `node packages/cli/dist/index.js <command>` there, and trim the output. Do not edit lines by hand.
+ * To refresh the real ones: build packages/cli, copy the project somewhere outside git,
+ * run `node packages/cli/dist/index.js <command>` there, and trim the output. Do not
+ * edit lines by hand.
  */
-export type CommandGroup = "Set up" | "Map" | "Read" | "Serve";
+export type CommandGroup = "Set up" | "Map" | "Ask" | "Read" | "Serve";
 
 export interface CommandEntry {
   id: string;
@@ -26,6 +29,8 @@ export interface CommandEntry {
   summary: string;
   needsAi?: boolean;
   source: "real" | "illustrative";
+  /** Project the real output comes from, when it is not this repository. */
+  project?: "devnote";
   out: string[];
 }
 
@@ -68,19 +73,19 @@ export const COMMANDS: CommandEntry[] = [
     source: "real",
     out: [
       "§ DevMap Doctor",
-      "DevMap             0.8.3",
-      "Node.js            v22.23.4 (supported)",
+      "Node.js            v22.23.5 (supported)",
       "OS                 linux/x64",
       "Project            devmap-workspace",
       "Framework          astro",
       "Package Manager    pnpm",
-      "Provider           not configured",
-      "Config             missing",
       "Snapshot           valid",
+      "Snapshot age       up to date",
+      "MCP server         ready (9 tools)",
       "API key            not configured",
       "",
-      "§ Issues",
-      "◆ Run devmap init to create ~/.devmap/config.json."
+      "§ Notes",
+      "· AI is optional and not configured. Add a provider key with: devmap config key",
+      "+ ◆ No issues found"
     ]
   },
   {
@@ -93,24 +98,24 @@ export const COMMANDS: CommandEntry[] = [
     out: [
       "§ DevMap Analyze",
       "◆ Scanning ~/devmap",
-      "◆ Scanned 377 files",
-      "◆ Mapping dependencies",
-      "◆ Detected 7 features",
+      "◆ Scanned 432 files",
+      "◆ Dependencies mapped",
+      "◆ Detected 6 features",
+      "◆ Mapped 4 operations",
       "◆ Project index built",
       "Project            devmap-workspace",
       "Framework          astro",
-      "Language           typescript",
-      "Package Manager    pnpm",
-      "Files              377",
-      "Lines              55284",
+      "Files              432",
+      "Operations         4",
       "",
       "§ Entry Points",
       "◆ packages/cli/src/index.ts",
       "◆ apps/web/src/pages/docs.astro",
-      "· … 3 more",
+      "· … 4 more",
       "",
       "+ ◆ Snapshot saved to .devmap/snapshot.json",
-      "+ ◆ Agent navigation saved to .devmap/index.json and .devmap/features/"
+      "+ ◆ Agent navigation saved to .devmap/index.json and .devmap/features/",
+      "· Ask the operation map: devmap trace <route or file>, devmap data <Model>"
     ]
   },
   {
@@ -126,20 +131,17 @@ export const COMMANDS: CommandEntry[] = [
       "§ Features",
       "  - AI Integration (5 files)",
       "  - Caching (5 files)",
-      "  - CLI Commands (9 files)",
-      "  - Doc (5 files)",
-      "  - Documentation (11 files)",
-      "  - Home (16 files)",
+      "  - CLI Commands (11 files)",
+      "  - Documentation (13 files)",
+      "  - Home (18 files)",
       "  - Testing (1 file)",
       "",
       "§ Feature relationships",
-      "  - Caching → AI Integration",
       "  - CLI Commands → AI Integration",
       "  - CLI Commands → Caching",
-      "  - Doc → Home",
-      "  - Documentation → Doc",
+      "  - Documentation → Home",
       "",
-      "· 48 of 377 files belong to a detected feature.",
+      "· 53 of 432 files belong to a detected feature.",
       "+ ◆ Wrote .devmap/maps/project.mermaid"
     ]
   },
@@ -151,17 +153,60 @@ export const COMMANDS: CommandEntry[] = [
     summary: "Walk a feature or request step by step, as a Mermaid diagram or in the terminal.",
     source: "real",
     out: [
-      "· AI flow narration is not configured. Run devmap init to enable it.",
+      "· AI flow narration is not configured. Run devmap config key to enable it.",
       "",
       "§ Flows written",
       "◆ AI Integration flow",
-      "◆ Caching flow",
       "◆ CLI Commands flow",
+      "◆ Documentation flow",
       "◆ Request /robots.txt",
       "◆ Request /sitemap.xml",
       "",
       "+ ◆ Wrote .devmap/flows/cli-commands-flow.md",
       "+ ◆ Wrote .devmap/flows/cli-commands-flow.mermaid"
+    ]
+  },
+  {
+    id: "trace",
+    cmd: 'devmap trace "GET /api/snippets/[id]"',
+    name: "devmap trace",
+    group: "Ask",
+    summary: "What one endpoint, page or action checks, reads, writes and answers, with file and line.",
+    source: "real",
+    project: "devnote",
+    out: [
+      "§ DevMap — trace: GET /api/snippets/[id]",
+      "GET /api/snippets/[id]",
+      "  file     apps/web/src/app/api/snippets/[id]/route.ts:16",
+      "  access   requireUserId (apps/web/src/lib/apiAuth.ts) -> 401",
+      "+   reads    Snippet.findFirst [where id, userId]  :21",
+      "  calls    requireUserId (apps/web/src/lib/apiAuth.ts)",
+      "  errors   401, 404",
+      "",
+      "· note: apps/web/src/proxy.ts runs before matching requests; its checks are not in the cards."
+    ]
+  },
+  {
+    id: "data",
+    cmd: "devmap data",
+    name: "devmap data",
+    group: "Ask",
+    summary: "Which operations read and write each data model.",
+    source: "real",
+    project: "devnote",
+    out: [
+      "§ DevMap — data",
+      "Collection         3 writes, 3 reads in 6 operations",
+      "Like               2 writes, 5 reads in 3 operations",
+      "SavedSnippet       2 writes, 14 reads in 11 operations",
+      "+ Snippet            7 writes, 52 reads in 24 operations",
+      "SnippetCollection  2 writes, 1 read in 3 operations",
+      "SnippetTag         1 write, 0 reads in 1 operation",
+      "Tag                0 writes, 6 reads in 6 operations",
+      "User               1 write, 1 read in 1 operation",
+      "Workspace          5 writes, 4 reads in 7 operations",
+      "WorkspaceMember    6 writes, 24 reads in 19 operations",
+      "WorkspaceSnippet   3 writes, 2 reads in 5 operations"
     ]
   },
   {
@@ -204,8 +249,8 @@ export const COMMANDS: CommandEntry[] = [
       "",
       "§ Answer",
       "The CLI entry point. It builds the commander program and hands",
-      "init, analyze, onboarding, map, flow, explain, config, doctor and mcp",
-      "to their command handlers."
+      "init, analyze, trace, data, onboarding, map, flow, explain, config,",
+      "doctor and mcp to their command handlers."
     ]
   },
   {
@@ -215,28 +260,28 @@ export const COMMANDS: CommandEntry[] = [
     group: "Serve",
     summary: "Run DevMap as an MCP server. Your agent starts it and calls tools; you rarely run it by hand.",
     source: "illustrative",
+    project: "devnote",
     // The ready line is the real stderr of `devmap mcp`. The call below it is protocol
-    // traffic from a client, not terminal output: values come from calling devmap_impact
-    // on this repository over stdio, trimmed.
+    // traffic from a client, not terminal output: the answer is what devmap_trace
+    // returned over stdio on devnote, trimmed.
     out: [
-      "· DevMap MCP server ready (root: ~/devmap)",
+      "· DevMap MCP server ready (root: ~/devnote)",
       "",
-      "§ Agent calls devmap_impact",
-      "→ file: packages/cli/src/commands/analyze.ts, depth: 2",
+      "§ Agent calls devmap_trace",
+      "→ target: GET /api/snippets/[id]",
       "",
       "§ DevMap answers",
-      "Features           CLI Commands, Caching",
-      "Dependents         6 direct, 7 within 2 steps",
-      "◆ packages/cli/src/index.ts",
-      "◆ packages/cli/src/mcp/refresh.ts",
-      "· … 4 more",
+      "GET /api/snippets/[id]",
+      "  access   requireUserId (apps/web/src/lib/apiAuth.ts) -> 401",
+      "  reads    Snippet.findFirst [where id, userId]  :21",
+      "· …",
       "",
-      "+ ◆ snapshot.stale: false"
+      "+ snapshot.stale: false"
     ]
   }
 ];
 
-export const COMMAND_GROUPS: CommandGroup[] = ["Set up", "Map", "Read", "Serve"];
+export const COMMAND_GROUPS: CommandGroup[] = ["Set up", "Map", "Ask", "Read", "Serve"];
 
 /** Which command is open when the page loads. */
 export const DEFAULT_COMMAND = "analyze";

@@ -9,6 +9,8 @@ configuration command:
 
 * `devmap init`
 * `devmap analyze`
+* `devmap trace`
+* `devmap data`
 * `devmap onboarding`
 * `devmap map`
 * `devmap flow`
@@ -156,14 +158,21 @@ stored model with `devmap config model <model-id>`.
 * Generate minimal high-confidence feature and request/API flows
 * Infer feature entry points and short business flows where possible
 * Build a lightweight onboarding path and file-level change impact map
+* Build the operation map: one card per endpoint, tRPC procedure, page and
+  server action, read by [`devmap trace`](#devmap-trace) and
+  [`devmap data`](#devmap-data)
 * Generate architecture overview
 * Generate `.devmap/index.json` and `.devmap/features/*.json` for agents
 * Save snapshot to `.devmap/snapshot.json`
 
-The lightweight index gives agents a concise project summary and a
-start-here-oriented `criticalFiles` list. Each feature map provides
-`sourcePriority` for reading order and behavioral `flow` steps when enough
-static evidence exists.
+The lightweight index gives agents a concise project summary, an `operations`
+section that says how to query the operation map, and a start-here-oriented
+`criticalFiles` list. Each feature map provides `sourcePriority` for reading
+order and behavioral `flow` steps when enough static evidence exists.
+
+The operation map is stored in the snapshot under `operations`. If building it
+fails, analyze still succeeds and the snapshot carries a warning. A warning also
+appears when much of the source is in a language DevMap does not map.
 
 ### Internal Flow
 
@@ -234,6 +243,155 @@ Snapshot saved:
 * Raw provider errors must not be shown directly to users
 * New AI interpretation streams progressively in human-readable mode
 * Cached interpretation is rendered immediately without a provider request
+
+---
+
+## `devmap trace`
+
+Show what one route, page, tRPC procedure or server action does.
+
+### Purpose
+
+> I am about to change `POST /api/snippets/[id]/copy`. What checks access, which
+> rows does it touch, what can it answer, and who calls it?
+
+`trace` reads the operation map stored in the snapshot. It never calls AI and
+never writes files.
+
+### Usage
+
+```bash
+devmap trace                                  # list the operations
+devmap trace "POST /api/snippets/[id]/copy"   # one operation by id
+devmap trace /api/snippets                    # every method of a path
+devmap trace post.create                      # a tRPC procedure
+devmap trace src/app/api/users/route.ts       # operations declared in a file
+devmap trace /api/snippets --limit 10 --json
+```
+
+A target is matched, in this order, as an id, a path, the file that declares an
+operation, text inside an id or path, and a file that calls one. The first kind of
+match that finds anything wins. `/users/:id`, `/users/[id]` and `/users/{id}` are
+the same path.
+
+### Output Example
+
+From a real Next.js project:
+
+```txt
+POST /api/snippets/[id]/copy
+  file     apps/web/src/app/api/snippets/[id]/copy/route.ts:5
+  access   requireUserId (apps/web/src/lib/apiAuth.ts) -> 401
+  reads    Snippet.findFirst [where id, userId]  :10
+  writes   Snippet.update [where id]  :16
+  calls    requireUserId (apps/web/src/lib/apiAuth.ts)
+  errors   401, 404
+  used by  apps/web/src/app/share/[shareId]/SharePageClient.tsx, apps/web/src/components/explore/ExploreSnippetCard.tsx, apps/web/src/components/snippet/shared/CopyButton.tsx
+  screens  /dashboard, /explore, /share/[shareId], /workspaces/[id]
+
+note: apps/web/src/proxy.ts runs before matching requests; its checks are not in the cards.
+```
+
+### Reading a Card
+
+A line is left out when there is nothing to put in it, except `access`.
+
+| Line | Meaning |
+| --- | --- |
+| `file` | Where the handler is declared |
+| `wrapped` | Higher-order functions, procedure bases and middleware around the handler |
+| `access` | Calls that can turn the request away or that read the session, with the statuses or codes they answer. `check in handler` means the handler refuses requests itself. `no check found` means none was seen |
+| `reads`, `writes` | Data access: model and client method, the keys of the filter, and the line. `[no where]` is a Prisma query without `where`; `dynamic` means part of the filter is built at runtime; `via` names the callee that leads there |
+| `calls` | Project functions the handler calls itself |
+| `errors` | Status or error codes raised along the way |
+| `used by` | Files that call the operation |
+| `screens` | Pages whose imports reach one of those calls |
+| `uses api` | For a page, the operations its code calls |
+| `partial` | Where reading stopped |
+
+`note:` lines are project-wide checks that no card includes, such as Next.js
+middleware, `hooks.server.ts` or a NestJS module that applies middleware. A helper
+that most operations go through is listed once, under `shared helpers`.
+
+### What It Covers
+
+| Kind | Read from |
+| --- | --- |
+| Endpoints | The API routes DevMap detects: Next.js, Express, Fastify, Hono, Elysia, Koa, AdonisJS, NestJS, SvelteKit, Nuxt server routes, Remix and React Router, Astro and the other route detectors |
+| tRPC procedures | Routers and their procedure bases |
+| Pages | Detected page routes, with their loaders and the code they render |
+| Server actions | Exports of `"use server"` modules, and framework route actions |
+| Data access | Prisma (model names come from `schema.prisma`), Drizzle tables, TypeORM repositories, Supabase `.from()`; raw SQL is listed without table names |
+
+### Limits
+
+The cards come from static reading. Treat them as a list of places to check, not
+as proof.
+
+* `no check found` does not mean the route is public. Global middleware, proxy
+  files, hooks and NestJS `MiddlewareConsumer` are only noted
+* Only literal filter keys are read
+* Calls are followed 6 deep. Code behind an interface is not followed
+* Client URLs assembled at runtime are not matched to their endpoint
+* Nuxt auto-imported server utilities are not followed
+* `used by` links calls to routes by their path, and `screens` and `uses api` are
+  based on imports, not on clicks, so a shared provider can widen them and a
+  generated API client can leave them empty
+* Languages other than JavaScript and TypeScript are not covered
+
+### Error Cases
+
+* No snapshot: run `devmap analyze`
+* A snapshot from an older version has no operation map: run `devmap analyze --fresh`
+* Nothing matches: the error lists the closest operations
+* A stale snapshot prints a warning above the result
+
+---
+
+## `devmap data`
+
+Show which operations read and write each data model.
+
+### Purpose
+
+> I am about to change the `Snippet` model. Which requests write it, and is every
+> query scoped to its owner?
+
+### Usage
+
+```bash
+devmap data                    # every model with its read and write counts
+devmap data Snippet            # uses of one model
+devmap data Snippet --writes   # only writes (or --reads)
+devmap data Snippet --limit 100 --json
+```
+
+Model names are matched without regard to case, singular or plural.
+
+### Output Example
+
+```txt
+Collection         3 writes, 3 reads in 6 operations
+Like               2 writes, 5 reads in 3 operations
+SavedSnippet       2 writes, 14 reads in 11 operations
+Snippet            7 writes, 52 reads in 24 operations
+...
+```
+
+```txt
+Snippet
+  fields   id:Int, title:String, description:String, code:String, language:String, isPublic:Boolean, shareId:String, copyCount:Int, isFavorite:Boolean, userId:Int, createdAt:DateTime, updatedAt:DateTime
+  writes (7)
+    POST /api/snippets  create  apps/web/src/app/api/snippets/route.ts:74
+    DELETE /api/snippets/[id]  delete [where id]  apps/web/src/app/api/snippets/[id]/route.ts:90
+    PUT /api/snippets/[id]  update [where id]  apps/web/src/app/api/snippets/[id]/route.ts:58
+    POST /api/snippets/[id]/copy  update [where id]  apps/web/src/app/api/snippets/[id]/copy/route.ts:16
+    ...
+```
+
+A model declared in the schema that no operation touches shows
+`no access found`. Code outside operations (scripts, seeds, jobs that no route
+starts) is not counted.
 
 ---
 
@@ -477,9 +635,9 @@ Cursor, opencode and Codex.
 
 ### Responsibilities
 
-* Serve tools over stdio: `devmap_overview`, `devmap_map`, `devmap_flow`,
-  `devmap_routes`, `devmap_impact`, `devmap_find`, `devmap_analyze`, and
-  `devmap_explain` (only with `--allow-ai`)
+* Serve tools over stdio: `devmap_overview`, `devmap_trace`, `devmap_data`,
+  `devmap_map`, `devmap_flow`, `devmap_routes`, `devmap_impact`, `devmap_find`,
+  `devmap_analyze`, and `devmap_explain` (only with `--allow-ai`)
 * Serve resources (`devmap://snapshot`, `devmap://devmap-md`,
   `devmap://feature/{id}`) and prompts (`devmap_onboard`, `devmap_plan_change`)
 * Answer from `.devmap/snapshot.json`; every result reports `snapshot.stale`
@@ -550,7 +708,7 @@ Provider            groq
 Config              exists
 Snapshot            valid
 Snapshot age        up to date
-MCP server          ready (7 tools)
+MCP server          ready (9 tools)
 MCP clients         opencode
 API key             valid
 Model               openai/gpt-oss-20b (project override)
@@ -705,6 +863,8 @@ integration.
 ```bash
 devmap init --json
 devmap analyze --json
+devmap trace <target> --json
+devmap data <model> --json
 devmap onboarding --json
 devmap map --json
 devmap flow --json
@@ -727,7 +887,10 @@ Contract:
 * package-manager wrapper warnings may appear on stderr and are not part of the
   DevMap JSON document
 
-`analyze --json` returns the project snapshot. `onboarding --json` returns guide
+`analyze --json` returns the project snapshot. `trace --json` returns the matching
+operations as structured cards (`ids`, `operations`, `shared`, `notes`), `data
+--json` returns `models` or one model's `usage`, and both carry
+`snapshot.stale`. `onboarding --json` returns guide
 metadata and Markdown. `doctor --json` returns diagnostics and issues as
 structured fields.
 

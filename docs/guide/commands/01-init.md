@@ -69,6 +69,11 @@ with a sensible non-interactive path rather than just failing outright:
 
 ## `AGENTS.md`: never silently overwritten
 
+The block tells agents to ask `devmap trace` and `devmap data` first and to use
+`index.json` and the feature maps for what the operation map does not cover. A file
+that already carries the DevMap marker is left as it is, even when the block is from
+an older version.
+
 ```ts
 const appendToExistingAgents = agentsStatus === "existing" && interactive && prompt
   ? isAffirmative(await prompt.ask("AGENTS.md exists. Append DevMap instructions? [y/N]: "))

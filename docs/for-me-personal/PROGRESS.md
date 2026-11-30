@@ -4,6 +4,17 @@ Terakhir diperbarui: 2026-11-30
 
 ## Update 2026-11-30
 
+### Docs dan landing page ikut peta operasi — branch `docs/operation-map`
+
+- README, README paket, docs publik, guide (halaman baru 16 dan commands/10) dan halaman
+  `/docs` di web menjelaskan `trace`, `data` dan kartu operasi, termasuk batasannya.
+- Landing page: hero pakai output `trace` asli dari devnote, section baru "Operation map",
+  MCP jadi 10 tool, daftar command jadi sebelas, output `index.json` dan pipeline 13 langkah.
+- Fitur belum dihapus, jadi docs masih menyebutnya sebagai cadangan untuk kerja di luar
+  endpoint/model.
+- Rilis npm dulu sebelum PR ini di-merge: yang ditulis belum ada di 0.9.4.
+- Belum dikerjakan: section "Get started" meluber di layar 320 px (sudah ada sebelumnya).
+
 ### Output `.devmap` mengarah ke peta operasi — branch `feat/operation-map`
 
 - `index.json` punya bagian `operations` (jumlah, daftar model, `notes`, perintah) dan

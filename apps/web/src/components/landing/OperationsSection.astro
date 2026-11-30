@@ -1,0 +1,157 @@
+---
+import CodeCard, { type CodeLine } from "../ui/CodeCard.astro";
+
+// `devmap data Snippet --writes` on github.com/itsflaid/devnote, a Next.js app,
+// with the shared `apps/web/src/app/api/` prefix of each file left out.
+const lines: CodeLine[] = [
+  { text: "Snippet" },
+  { text: "  writes (7)" },
+  { text: "    POST /api/snippets" },
+  { text: "      create  snippets/route.ts:74", hot: true },
+  { text: "    DELETE /api/snippets/[id]" },
+  { text: "      delete [where id]  snippets/[id]/route.ts:90", hot: true },
+  { text: "    PUT /api/snippets/[id]" },
+  { text: "      update [where id]  snippets/[id]/route.ts:58", hot: true },
+  { text: "    POST /api/snippets/[id]/copy" },
+  { text: "      update [where id]  snippets/[id]/copy/route.ts:16", hot: true },
+  { text: "    POST /api/snippets/[id]/favorite" },
+  { text: "      update [where id]  snippets/[id]/favorite/route.ts:16", hot: true },
+  { text: "    ..." }
+];
+
+const facts = [
+  { name: "access", note: "What can turn the request away, and with which status." },
+  { name: "reads, writes", note: "Each query, the keys in its filter, and the line it is on." },
+  { name: "errors", note: "The status or error codes it can answer with." },
+  { name: "used by, screens", note: "The files that call it and the pages that reach them." },
+  { name: "partial, note", note: "What static reading did not follow, said out loud." }
+];
+---
+
+<section class="ops section page" id="operations" aria-labelledby="ops-title">
+  <div class="ops__intro" data-reveal>
+    <h2 class="section__title ops__title" id="ops-title">
+      Know what a request does before you change it.
+    </h2>
+    <p class="ops__copy">
+      <code>devmap trace</code> prints one card for an endpoint, tRPC procedure,
+      page or server action. <code>devmap data</code> answers the other way round:
+      which of them read and write a model.
+    </p>
+
+    <dl class="ops__facts">
+      {facts.map((fact) => (
+        <div>
+          <dt><code>{fact.name}</code></dt>
+          <dd>{fact.note}</dd>
+        </div>
+      ))}
+    </dl>
+
+    <p class="ops__limit">
+      Read statically from JavaScript and TypeScript. "no check found" doesn't
+      mean a route is public: global middleware is only noted.{" "}
+      <a href="/docs#operation-map">What a card covers</a>.
+    </p>
+  </div>
+
+  <figure class="ops__figure" data-reveal style="--i:2">
+    <CodeCard title="devmap data Snippet --writes" tag="highlighted: file and line" lines={lines} />
+    <figcaption>Real output from a Next.js project, paths shortened.</figcaption>
+  </figure>
+</section>
+
+<style>
+  .ops {
+    display: grid;
+    gap: clamp(2.5rem, 6vw, 5rem);
+    align-items: center;
+  }
+
+  @media (min-width: 62rem) {
+    .ops {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    }
+  }
+
+  .ops__intro {
+    display: grid;
+    justify-items: start;
+    gap: 1.25rem;
+  }
+
+  .ops__title {
+    max-width: 11em;
+  }
+
+  .ops__copy {
+    max-width: 30rem;
+    color: var(--muted);
+  }
+
+  .ops__copy code {
+    font-size: 0.875em;
+    color: var(--ink);
+  }
+
+  .ops__facts {
+    display: grid;
+    width: 100%;
+    max-width: 32rem;
+    margin: 0.75rem 0 0;
+  }
+
+  .ops__facts div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.25rem 1rem;
+    padding-block: 0.85rem;
+    border-top: 1px solid var(--rule);
+  }
+
+  .ops__facts div:last-child {
+    border-bottom: 1px solid var(--rule);
+  }
+
+  @media (min-width: 30rem) {
+    .ops__facts div {
+      grid-template-columns: 9.5rem minmax(0, 1fr);
+      align-items: baseline;
+    }
+  }
+
+  .ops__facts code {
+    font-size: 0.8125rem;
+    color: var(--ink);
+  }
+
+  .ops__facts dd {
+    margin: 0;
+    font-size: 0.9375rem;
+    color: var(--muted);
+  }
+
+  .ops__limit {
+    max-width: 30rem;
+    font-size: 0.875rem;
+    color: var(--muted);
+  }
+
+  .ops__limit a {
+    color: var(--ink);
+    text-underline-offset: 0.2em;
+  }
+
+  .ops__figure {
+    margin: 0;
+    min-width: 0;
+  }
+
+  .ops__figure figcaption {
+    margin-top: 0.75rem;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    text-align: right;
+    color: var(--muted);
+  }
+</style>

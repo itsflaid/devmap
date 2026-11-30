@@ -20,6 +20,8 @@ Validate token efficiency claims.
 - Explain user flow.
 - Where is database access implemented?
 - Which files are most important?
+- Who can call a given endpoint, and what does it write?
+- Which requests modify a given model?
 
 ---
 
@@ -31,7 +33,13 @@ Raw files.
 
 ## Scenario B
 
-Snapshot + Context Builder.
+`.devmap/index.json` and feature maps.
+
+---
+
+## Scenario C
+
+Operation cards through `devmap trace` and `devmap data`.
 
 ---
 
@@ -42,6 +50,8 @@ Record:
 - prompt_tokens
 - completion_tokens
 - total_tokens
+- files opened
+- whether the answer matches the source
 
 ---
 

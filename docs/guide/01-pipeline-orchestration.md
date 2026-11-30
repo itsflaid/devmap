@@ -50,6 +50,7 @@ scanFiles(projectRoot)
   Step 1: extractEntities(files, routes)                       // ch. 4
   Step 2: detectCapabilities(routes, entityGraph)               // ch. 7
   Step 3: detectFeatures(...) + attachFeatureEntryPoints(...)   // ch. 6
+  → buildOperationMap(...)                 // ch. 16, a failure is only a warning
   Step 4: inferDomain(...) if callAI provided, then merge        // ch. 11
 
   rankCriticalFiles(...)
@@ -186,6 +187,7 @@ things worth knowing about how it's built:
   capabilities.
 - `agentInstructions` is a small, hardcoded object baked into *every*
   snapshot: `navigationPolicy: "index-first"`, `maxInitialFiles: 3`,
+  `defaultMode` (`operation-map-first` when operations were found),
   `fallbackRule: "..."`. This is the machine-readable half of the same
   contract that `AGENTS.md` states in prose (ch. 13) — it means an agent
   that only ever reads `snapshot.json` directly (skipping `AGENTS.md`

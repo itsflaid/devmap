@@ -1,6 +1,6 @@
 ---
 title: "DevMap Docs: install, commands and supported frameworks"
-description: "Install DevMap, run devmap init and analyze, read the generated .devmap files and use them with AI agents or as an MCP server. Commands, supported JS/TS frameworks and privacy."
+description: "Install DevMap, run devmap init and analyze, ask what an endpoint reads and writes with devmap trace and devmap data, and use it with AI agents over MCP. Commands, supported JS/TS frameworks and privacy."
 ---
 
 # DevMap Docs
@@ -20,7 +20,84 @@ Requirements: Node.js 22.12+
 ```bash
 devmap init
 devmap analyze
+devmap trace                     # list endpoints, procedures, pages and actions
+devmap trace "POST /api/users"   # what that one checks, reads and writes
+devmap data User                 # which of them touch a model
 ```
+
+---
+
+## Operation map
+
+`devmap analyze` builds a card for each endpoint, tRPC procedure, page and server
+action it finds: what can turn the request away, what data it reads and writes,
+what it can answer and who calls it. Ask for one before changing it.
+
+### `devmap trace [target]`
+
+```bash
+devmap trace                                  # list the operations
+devmap trace "POST /api/snippets/[id]/copy"   # one operation
+devmap trace /api/snippets                    # every method of a path
+devmap trace post.create                      # a tRPC procedure
+devmap trace src/app/api/users/route.ts       # operations declared in a file
+```
+
+From a real Next.js project, with one line shortened:
+
+```txt
+POST /api/snippets/[id]/copy
+  file     apps/web/src/app/api/snippets/[id]/copy/route.ts:5
+  access   requireUserId (apps/web/src/lib/apiAuth.ts) -> 401
+  reads    Snippet.findFirst [where id, userId]  :10
+  writes   Snippet.update [where id]  :16
+  calls    requireUserId (apps/web/src/lib/apiAuth.ts)
+  errors   401, 404
+  used by  apps/web/src/app/share/[shareId]/SharePageClient.tsx, ...
+  screens  /dashboard, /explore, /share/[shareId], /workspaces/[id]
+
+note: apps/web/src/proxy.ts runs before matching requests; its checks are not in the cards.
+```
+
+| Line | Meaning |
+|---|---|
+| `file` | Where the handler is declared |
+| `wrapped` | Higher-order functions, procedure bases and middleware around the handler |
+| `access` | Calls that can turn the request away or read the session, with the statuses they answer. `check in handler` means the handler refuses requests itself |
+| `reads`, `writes` | Model and method, the keys of the filter, and the line. `[no where]` is a Prisma query without `where` |
+| `calls` | Project functions the handler calls |
+| `errors` | Status or error codes raised along the way |
+| `used by`, `screens` | Files that call the operation, and pages whose imports reach those calls |
+| `uses api` | For a page, the operations its code calls |
+| `partial` | Where reading stopped |
+
+### `devmap data [model]`
+
+```bash
+devmap data                    # every model with read and write counts
+devmap data Snippet            # who reads and writes it
+devmap data Snippet --writes   # writes only (or --reads)
+```
+
+Both commands read the snapshot, never call AI and never write files. Data access
+is read from Prisma, Drizzle, TypeORM repositories and Supabase `.from()`; raw SQL
+is listed without table names.
+
+### What a card can miss
+
+Cards come from static reading of JavaScript and TypeScript. Treat them as places
+to check, not as proof.
+
+- `no check found` does not mean a route is public. Global middleware, proxy files,
+  hooks and NestJS `MiddlewareConsumer` are only noted
+- Only literal filter keys are read
+- Calls are followed 6 deep, and code behind an interface is not followed
+- Client URLs assembled at runtime are not matched to their endpoint
+- Nuxt auto-imported server utilities are not followed
+- `screens` and `uses api` are based on imports, so a shared provider can widen them
+
+A snapshot made by an older version has no operation map: run
+`devmap analyze --fresh`.
 
 ---
 
@@ -57,16 +134,16 @@ svelte-spa-router) surface as features:
 - Vue
 - Svelte
 
-**Databases & ORMs** — schema/entity extraction, full field + relation
-fidelity:
-- Prisma
+**Databases & ORMs:**
 
-**Detected as dependency (badge "uses X"), schema extraction not yet
-implemented:** Drizzle, Mongoose, Supabase, TypeORM — on the roadmap.
-
-**Raw SQL** (table names from query strings, no fields/relations — lowest
-confidence of the three): PostgreSQL (`pg`), MySQL (`mysql2`), SQLite
-(`better-sqlite3`)
+| Database layer | Schema (entities) | Reads and writes in the operation map |
+|---|---|---|
+| Prisma | Fields and relations | Yes |
+| Drizzle | Columns and foreign keys | Yes |
+| TypeORM | Detected only | Repository calls |
+| Supabase | Detected only | `.from()` queries |
+| Raw SQL (`pg`, `mysql2`, `better-sqlite3`) | Table names | Listed without table names (Prisma raw queries) |
+| Mongoose | Detected only | No |
 
 **Anything else** (Laravel, Django, Go, ...): DevMap still
 scans your files, dependencies, and import graph — you just won't get
@@ -79,8 +156,8 @@ route detectors are the easiest part of the codebase to extend.
 ## Privacy & data
 
 **Without an API key configured:** DevMap runs 100% locally. Zero network
-calls. `init`, `map`, and `doctor` never send project data — `map` never
-touches the network; `init` only validates your key against the provider's
+calls. `init`, `map`, `trace`, `data` and `doctor` never send project data —
+`map`, `trace` and `data` never touch the network; `init` only validates your key against the provider's
 API, `doctor` only checks connectivity.
 
 **With an API key configured**, here's exactly what leaves your machine,
@@ -91,7 +168,7 @@ command by command:
 | `analyze` | File paths, export/import names, feature references — structural metadata only | No |
 | `flow` | The traced step list (files + purpose labels), for narration | No |
 | `explain <target>` | The specific file or feature you asked about | Yes — just that one target |
-| `onboarding` | Nothing — pure static analysis (reads the snapshot locally) | No |
+| `onboarding`, `trace`, `data` | Nothing — pure static analysis (reads the snapshot locally) | No |
 | `init`, `map`, `doctor` | Nothing project-related | No |
 
 Your whole codebase is never bulk-uploaded to generate the snapshot —
@@ -117,7 +194,7 @@ Run once per machine/project.
 
 ## 2. Analyze your project — `devmap analyze [target]`
 
-The core command. Scans the project and builds `.devmap/snapshot.json` — detects framework, routes, API routes, entry points, critical files, dependencies, external services, and generates feature-level navigation.
+The core command. Scans the project and builds `.devmap/snapshot.json` — detects framework, routes, API routes, entry points, critical files, dependencies, external services, builds the [operation map](#operation-map) and generates feature-level navigation.
 
 ```bash
 devmap analyze
@@ -129,9 +206,9 @@ Generates:
 
 | File | Purpose |
 |---|---|
-| `.devmap/index.json` | Compact entry point for AI agents |
+| `.devmap/index.json` | Compact entry point for AI agents, including how to query the operation map |
 | `.devmap/features/*.json` | One file per detected feature |
-| `.devmap/snapshot.json` | Full project intelligence — source of truth |
+| `.devmap/snapshot.json` | Full project intelligence, including the operation cards — source of truth |
 
 ---
 
@@ -142,14 +219,19 @@ This is the core value prop: instead of an agent exploring the repo cold every s
 Recommended reading order for agents (also written into `DEVMAP.md` / `AGENTS.md`):
 
 ```
-.devmap/index.json → feature map → relevant source files → snapshot.json (last resort)
+.devmap/index.json → devmap trace / devmap data → the files and lines they name
 ```
+
+When a task isn't about an endpoint, page, action or data model, the agent opens the
+relevant feature map, and `snapshot.json` only as a last resort. `devmap init` does
+not rewrite an `AGENTS.md` block or a `DEVMAP.md` that already exists; `index.json`
+is regenerated by every `analyze`, so older projects are still pointed to the map.
 
 Works with Claude Code, OpenAI Codex, Gemini CLI, Cursor, GitHub Copilot, and any agent that can read files or consume `--json` output.
 
 ### Use it as an MCP server
 
-`devmap mcp` runs DevMap as a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. Instead of reading a context file at the start, the agent calls a tool and gets structured JSON for just the part it needs. Analyze once, then register the server:
+`devmap mcp` runs DevMap as a [Model Context Protocol](https://modelcontextprotocol.io) server over stdio. Instead of reading a context file at the start, the agent calls a tool and gets just the part it needs: compact text from `devmap_trace` and `devmap_data`, JSON from the other tools. Analyze once, then register the server:
 
 ```bash
 devmap analyze
@@ -174,15 +256,17 @@ Most clients start the server in the folder you opened. If yours does not, add `
 | Tool | What it does |
 |---|---|
 | `devmap_overview` | Framework, entry points, critical files, features and flows. Start here |
+| `devmap_trace` | What one endpoint, procedure, page or action checks, reads, writes and answers |
+| `devmap_data` | Which operations read and write a data model |
 | `devmap_map` | Dependency map of the project, one feature or one file |
-| `devmap_flow` | Trace a feature or API request end to end |
+| `devmap_flow` | Follow a feature or API request through its files |
 | `devmap_routes` | List page and API routes |
 | `devmap_impact` | What is affected if a file changes |
 | `devmap_find` | Find features, files and routes by keyword |
 | `devmap_analyze` | Re-analyze and refresh the snapshot, writing only inside `.devmap/` |
 | `devmap_explain` | AI explanation of a file, feature or function. Only with `--allow-ai` |
 
-The server is read-only by default and runs static analysis only. Every answer includes `snapshot: { generatedAt, stale }` so the agent knows when to refresh. Full client setup and tool inputs: [docs/mcp.md](https://github.com/itsflaid/devmap/blob/main/docs/mcp.md).
+The server is read-only by default and runs static analysis only. Every answer says whether the snapshot is stale, so the agent knows when to refresh. Full client setup and tool inputs: [docs/mcp.md](https://github.com/itsflaid/devmap/blob/main/docs/mcp.md).
 
 ---
 
@@ -238,7 +322,7 @@ devmap map --depth <n>        # override traversal depth
 
 ### `devmap flow [target]`
 
-Execution trace — temporal view, complements `map`.
+Execution flow through files — temporal view, complements `map`. For what a single request checks and touches, use `devmap trace`.
 
 ```bash
 devmap flow                   # curated top flows
@@ -307,8 +391,8 @@ devmap config model llama-3.1-8b-instant --local
 | `AGENTS.md` | Points AI agents to DevMap's navigation contract |
 | `.devmap/index.json` | AI agent entry point |
 | `.devmap/features/*.json` | Feature-level navigation |
-| `.devmap/snapshot.json` | Full project intelligence, source of truth |
-| `.devmap/analyze.lock` | Temporary lock while the MCP server re-analyzes, removed when done |
+| `.devmap/snapshot.json` | Full project intelligence and the operation cards, source of truth |
+| `.devmap/analyze.lock` | Temporary lock while `analyze` or the MCP server re-analyzes, removed when done |
 | `.devmap/maps/*` | `devmap map` output (`.md` + `.mermaid`) |
 | `.devmap/flows/*` | `devmap flow` output (`.md` + `.mermaid`) |
 | `.devmap/config.local.json` | Optional per-project model override, not committed (`.devmap/` is gitignored) |
@@ -330,6 +414,7 @@ Straight from `devmap doctor`'s real checks:
 - **Snapshot missing or corrupt** → `devmap analyze --fresh`
 - **Model unavailable** → `devmap init` or `devmap config model <model-id>`
 - **Node version unsupported** → upgrade to Node.js 22.12+
+- **`trace` says there is no operation map** → the snapshot is from an older version: `devmap analyze --fresh`
 - **MCP client times out on start** → install globally (`npm install -g @flaid/devmap`) and use `devmap` with the argument `mcp` instead of `npx`
 - **MCP answers say `stale: true`** → ask the agent to call `devmap_analyze`, or start the server with `--auto-refresh`
 
@@ -350,13 +435,14 @@ Framework            nextjs
 Language             typescript
 Files                9
 Lines                117
+Operations           4
 
 Entry Points
 ────────────────────────────────────────────────────────
-◆ app/api/todos/route.ts
 ◆ app/layout.tsx
 ◆ app/page.tsx
 ◆ app/todos/page.tsx
+◆ app/api/todos/route.ts
 
 Routes
 ────────────────────────────────────────────────────────
@@ -364,21 +450,36 @@ Routes
 ◆ /api/todos -> app/api/todos/route.ts
 ◆ /todos -> app/todos/page.tsx
 
+Features
+────────────────────────────────────────────────────────
+◆ Home
+◆ Todo
+
 Database
 ────────────────────────────────────────────────────────
 ◆ Prisma
-
-Features
-────────────────────────────────────────────────────────
-◆ Todo
-◆ Todo Management
-
 ◆ Snapshot saved to .devmap/snapshot.json
 ◆ Agent navigation saved to .devmap/index.json and .devmap/features/
-AI architecture interpretation is not configured. Run devmap init to enable it.
+Ask the operation map: devmap trace <route or file>, devmap data <Model>
+AI architecture interpretation is not configured. Run devmap config key to enable it.
+
+$ devmap trace /api/todos
+
+DevMap — trace: /api/todos
+────────────────────────────────────────────────────────
+GET /api/todos
+  file     app/api/todos/route.ts:4
+  access   no check found
+  reads    Todo.findMany [no where]  :5
+  used by  components/TodoList.tsx
+
+POST /api/todos
+  file     app/api/todos/route.ts:9
+  access   no check found
+  writes   Todo.create  :11
 ```
 
-That produces a 15 KB `snapshot.json`. The routes and database sections
+That produces a 19 KB `snapshot.json`. The routes and database sections
 are pulled straight from it:
 
 ```json
@@ -400,9 +501,9 @@ are pulled straight from it:
   },
   "features": [
     {
-      "name": "Todo Management",
-      "purpose": "Handles create, read, update, and delete operations for Todo.",
-      "files": ["app/api/todos/route.ts"],
+      "name": "Todo",
+      "purpose": "Frontend page under \"todos\".",
+      "files": ["app/api/todos/route.ts", "app/todos/page.tsx"],
       "confidence": "high"
     }
   ]

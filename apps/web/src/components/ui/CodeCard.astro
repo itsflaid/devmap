@@ -1,0 +1,131 @@
+---
+export interface CodeLine {
+  text: string;
+  hot?: boolean;
+}
+
+interface Props {
+  title: string;
+  /** Short remark on the right of the title bar. */
+  tag?: string;
+  lines: CodeLine[];
+}
+
+const { title, tag, lines } = Astro.props;
+---
+
+<div class="code-card">
+  <div class="code-card__bar">
+    <span></span><span></span><span></span>
+    <b>{title}</b>
+    {tag && <i>{tag}</i>}
+  </div>
+  <pre class="code" tabindex="0"><code>{lines.map((line) => (
+    <span class:list={["code__line", { "code__line--hot": line.hot }]}>{line.text}</span>
+  ))}</code></pre>
+</div>
+
+<style>
+  .code-card {
+    overflow: hidden;
+    border: 1px solid var(--night-rule);
+    border-radius: var(--radius-lg);
+    background: var(--night);
+    box-shadow: 0 30px 60px -30px rgba(20, 19, 17, 0.55);
+  }
+
+  .code-card__bar {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.85rem 1.1rem;
+    border-bottom: 1px solid var(--night-rule);
+  }
+
+  .code-card__bar span {
+    flex: none;
+    width: 0.65rem;
+    height: 0.65rem;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  .code-card__bar b {
+    min-width: 0;
+    margin-left: 0.6rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--night-text);
+  }
+
+  .code-card__bar i {
+    margin-left: auto;
+    padding-left: 0.6rem;
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    font-style: normal;
+    text-align: right;
+    color: #7aa7ff;
+  }
+
+  .code {
+    margin: 0;
+    padding: 1.1rem 0;
+    font-size: clamp(0.72rem, 1.5vw, 0.84rem);
+    line-height: 1.75;
+    color: var(--night-text);
+    overflow-x: auto;
+    counter-reset: line;
+  }
+
+  .code code {
+    display: block;
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .code__line {
+    display: block;
+    padding-inline: 1.1rem 1.5rem;
+    border-left: 3px solid transparent;
+    white-space: pre;
+    counter-increment: line;
+  }
+
+  .code__line::before {
+    content: counter(line);
+    display: inline-block;
+    width: 2.25ch;
+    margin-right: 2ch;
+    text-align: right;
+    color: #5d5a53;
+    user-select: none;
+  }
+
+  .code__line--hot {
+    border-left-color: #7aa7ff;
+    background: rgba(122, 167, 255, 0.1);
+    color: #fff;
+  }
+
+  /* On a phone a long line wraps beside its number instead of scrolling out of sight. */
+  @media (max-width: 40rem) {
+    .code code {
+      width: auto;
+    }
+
+    .code__line {
+      position: relative;
+      padding-inline: calc(0.75rem + 3.5ch) 0.75rem;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .code__line::before {
+      position: absolute;
+      left: 0.5rem;
+      margin: 0;
+    }
+  }
+</style>

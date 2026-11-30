@@ -32,7 +32,7 @@ export const LANGUAGE_TIERS = [
   },
   {
     title: "Pattern matching",
-    note: "Imports, exports and declarations.",
+    note: "Imports, exports and declarations. No routes or operation cards.",
     items: ["Python", "PHP", "Go", "Ruby", "C#", "Java"]
   }
 ] as const;

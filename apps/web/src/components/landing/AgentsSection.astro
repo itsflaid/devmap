@@ -3,24 +3,24 @@ import IconCard from "../ui/IconCard.astro";
 import { AGENTS } from "../../data/agents";
 import { agentIcon } from "../../lib/icons";
 
-// What each file is for, as an agent sees it.
+// What an agent reads, in order.
 const reads = [
   {
     file: "AGENTS.md",
     title: "Instructions",
-    text: "Tells the agent the reading order and where the map lives. Written once by init, never overwritten.",
-    code: ["Start at .devmap/index.json", "then the feature map", "then source files"]
+    text: "Tells the agent to ask about the one thing it is changing. Written once by init, never overwritten.",
+    code: ["devmap trace <route>", "devmap data <Model>", "then the named lines"]
   },
   {
     file: ".devmap/index.json",
     title: "Entry point",
-    text: "Entry points, critical files and a pointer to every feature. Small enough to read first.",
-    code: ['"entryPoints": [', '  "src/index.ts"', "],"]
+    text: "How to query the operation map, plus entry points, critical files and features. Small enough to read first.",
+    code: ['"operations": {', '  "counts": { … }', "},"]
   },
   {
     file: ".devmap/features/*.json",
     title: "Feature maps",
-    text: "One file per feature with the files that implement it, so the agent opens only what it needs.",
+    text: "For work the operation map doesn't cover: one file per feature with the files behind it.",
     code: ['"name": "Billing",', '"files": [', '  "src/billing/…"']
   }
 ];

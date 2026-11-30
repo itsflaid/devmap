@@ -6,14 +6,20 @@ history of released changes is in [CHANGELOG.md](../CHANGELOG.md).
 
 ## Principles
 
-- **Static analysis first.** Files, graph, routes, features and flows are
-  deterministic. AI is an optional layer on top and never blocks `devmap analyze`.
+- **Static analysis first.** Files, graph, routes, operations, features and flows
+  are deterministic. AI is an optional layer on top and never blocks `devmap analyze`.
 - **JS/TS depth before breadth.** Other languages stay at their current level until
   the JS/TS ecosystem is mature.
 - **Read-only by default.** The MCP server only writes inside `.devmap/`, and only
   when asked (`devmap_analyze`, `--auto-refresh`).
 
 ## Shipped
+
+**Operation map: `devmap trace` and `devmap data`.** One card per endpoint, tRPC
+procedure, page and server action: access checks, data reads and writes with their
+filter keys, errors and callers. Also served as the MCP tools `devmap_trace` and
+`devmap_data`, and the generated agent files point to it. Guide:
+[commands.md](./commands.md#devmap-trace)
 
 **0.9.0: `devmap mcp`.** DevMap runs as an MCP server over stdio, so an agent asks
 the project map questions with tool calls instead of reading a dumped context file.
@@ -30,8 +36,10 @@ the project map questions with tool calls instead of reading a dumped context fi
 
 Ideas that follow directly from what exists. None is scheduled.
 
-- **MCP setup help.** A `devmap doctor` check for the MCP setup, and `devmap init`
-  offering the `.mcp.json` snippet.
+- **Measure the operation map.** Compare agent tasks with no context, with feature
+  maps and with operation cards, using the method in
+  [benchmarking.md](./benchmarking.md). What happens to feature detection is decided
+  from those results.
 - **Cheaper staleness checks.** The MCP server re-scans project files (cached for
   10 seconds) to decide whether the snapshot is stale. That is not free on very large
   repositories.

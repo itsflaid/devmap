@@ -1,14 +1,15 @@
 ---
 import CopyCommand from "./CopyCommand.astro";
 
-// Illustrative output: the shape of what `devmap analyze` prints, not a
-// recording of one run.
-const log: Array<{ text: string; tone?: "ok" | "dim" | "hot" }> = [
-  { text: "scanning files", tone: "ok" },
-  { text: "building dependency graph", tone: "ok" },
-  { text: "detecting framework · routes · database", tone: "ok" },
-  { text: "ranking critical files", tone: "ok" },
-  { text: "writing .devmap/index.json", tone: "hot" }
+// `devmap trace` on github.com/itsflaid/devnote, a Next.js app. The `calls` and
+// `used by` lines are left out.
+const card: Array<{ label: string; value: string; tone?: "hot" }> = [
+  { label: "file", value: "apps/web/src/app/api/snippets/[id]/copy/route.ts:5" },
+  { label: "access", value: "requireUserId (apps/web/src/lib/apiAuth.ts) -> 401", tone: "hot" },
+  { label: "reads", value: "Snippet.findFirst [where id, userId]  :10", tone: "hot" },
+  { label: "writes", value: "Snippet.update [where id]  :16", tone: "hot" },
+  { label: "errors", value: "401, 404" },
+  { label: "screens", value: "/dashboard, /explore, /share/[shareId], /workspaces/[id]" }
 ];
 ---
 
@@ -21,9 +22,9 @@ const log: Array<{ text: string; tone?: "ok" | "dim" | "hot" }> = [
     </h1>
 
     <p class="hero__lede" data-hero="2">
-      DevMap reads your codebase and writes a map that developers and AI agents
-      start from: entry points, critical files, features and routes. Read it as
-      files, or let your agent ask over MCP.
+      DevMap maps what your app does: for each endpoint, page and action, what it
+      checks, what it reads and writes, and who uses it. Ask from the terminal,
+      or let your agent ask over MCP.
     </p>
 
     <div class="hero__actions" data-hero="3">
@@ -37,25 +38,28 @@ const log: Array<{ text: string; tone?: "ok" | "dim" | "hot" }> = [
   </div>
 
   <div class="hero__stage" data-hero="5">
-    <div class="term" role="img" aria-label="Example output of devmap analyze: scanning, graph, framework detection, ranking, then writing the .devmap index.">
+    <div class="term" role="img" aria-label="Output of devmap trace for POST /api/snippets/[id]/copy: its file, the access check, what it reads and writes, its errors and the pages that reach it.">
       <div class="term__bar">
         <span></span><span></span><span></span>
-        <b>~/your-project</b>
+        <b>~/devnote</b>
       </div>
       <div class="term__body">
-        <p class="term__cmd"><span class="term__prompt">$</span> npx @flaid/devmap analyze</p>
-        {log.map((line, i) => (
-          <p class:list={["term__line", `term__line--${line.tone}`]} style={`--n:${i}`}>
-            <span class="term__tick">{line.tone === "hot" ? "→" : "✓"}</span>
-            {line.text}
+        <p class="term__cmd"><span class="term__prompt">$</span> devmap trace "POST /api/snippets/[id]/copy"</p>
+        <p class="term__id" style="--n:0">POST /api/snippets/[id]/copy</p>
+        {card.map((line, i) => (
+          <p class:list={["term__line", { "term__line--hot": line.tone === "hot" }]} style={`--n:${i + 1}`}>
+            <span class="term__label">{line.label}</span>
+            <span>{line.value.split("/").map((part, j, parts) => (
+              <Fragment>{j > 0 && "/"}{j > 0 && /\S$/.test(parts[j - 1]) && <wbr />}{part}</Fragment>
+            ))}</span>
           </p>
         ))}
-        <p class="term__done" style={`--n:${log.length}`}>
-          <span class="term__cursor"></span> context ready for any agent
+        <p class="term__done" style={`--n:${card.length + 1}`}>
+          <span class="term__cursor"></span>note: proxy.ts runs before matching requests; its checks are not in the cards.
         </p>
       </div>
     </div>
-    <p class="hero__caption">Illustrative output.</p>
+    <p class="hero__caption">Real output from a Next.js project, trimmed.</p>
   </div>
 </section>
 
@@ -180,7 +184,7 @@ const log: Array<{ text: string; tone?: "ok" | "dim" | "hot" }> = [
 
   .term__body {
     display: grid;
-    gap: 0.55rem;
+    gap: 0.5rem;
     padding: 1.4rem 1.4rem 1.6rem;
     font-size: clamp(0.78rem, 1.5vw, 0.9rem);
     line-height: 1.5;
@@ -201,11 +205,16 @@ const log: Array<{ text: string; tone?: "ok" | "dim" | "hot" }> = [
     color: var(--night-muted);
   }
 
+  .term__id {
+    color: #7aa7ff;
+  }
+
+  .term__id,
   .term__line,
   .term__done {
     opacity: 0;
     animation: log 500ms var(--ease) forwards;
-    animation-delay: calc(700ms + var(--n) * 420ms);
+    animation-delay: calc(600ms + var(--n) * 260ms);
   }
 
   @keyframes log {
@@ -219,18 +228,19 @@ const log: Array<{ text: string; tone?: "ok" | "dim" | "hot" }> = [
     }
   }
 
-  .term__tick {
-    display: inline-block;
-    width: 2ch;
-    color: var(--ok);
+  .term__line {
+    display: grid;
+    grid-template-columns: 8ch minmax(0, 1fr);
+    gap: 1ch;
+    padding-left: 1ch;
+  }
+
+  .term__label {
+    color: var(--night-muted);
   }
 
   .term__line--hot {
     color: #fff;
-  }
-
-  .term__line--hot .term__tick {
-    color: #7aa7ff;
   }
 
   .term__done {
@@ -258,6 +268,7 @@ const log: Array<{ text: string; tone?: "ok" | "dim" | "hot" }> = [
 
   @media (prefers-reduced-motion: reduce) {
     [data-hero],
+    .term__id,
     .term__line,
     .term__done {
       animation: none;

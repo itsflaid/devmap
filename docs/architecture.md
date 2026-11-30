@@ -1,7 +1,8 @@
 # DevMap Analyzer Architecture
 
 **Status:** Current implementation assessment and **PROPOSED** stabilization
-architecture. Updated 2026-08-29.
+architecture for feature detection, written 2026-08-29. Sections 15 and 16
+describe parts that are implemented.
 
 This is the architecture source of truth for DevMap's analyzer direction. It
 replaces the former root-level reverse-engineering and V2 proposal documents.
@@ -16,7 +17,8 @@ The current analyzer already has a valuable shape:
 
 ```text
 scan → analyze → dependency graph → framework/routes/entities/capabilities
-→ features → optional AI domain inference → ranking → flows → snapshot
+→ features → operation map → optional AI domain inference → ranking → flows
+→ snapshot
 ```
 
 The instability is primarily in the feature path, not in the existence of this
@@ -540,7 +542,7 @@ attempt this architecture as a single rewrite.
 The analyzer has two front-ends over the same snapshot:
 
 ```txt
-createProjectMap() ──▶ .devmap/snapshot.json ──┬──▶ CLI commands (init, analyze, map, flow, explain, ...)
+createProjectMap() ──▶ .devmap/snapshot.json ──┬──▶ CLI commands (init, analyze, trace, data, map, flow, explain, ...)
                                                └──▶ devmap mcp (tools, resources, prompts)
 ```
 
@@ -572,3 +574,36 @@ watching files for changes instead of checking staleness per request.
 
 Implementation notes are in [guide/commands/09-mcp.md](./guide/commands/09-mcp.md);
 usage is in [mcp.md](./mcp.md).
+
+## 16. Operation Map
+
+Features answer "which files belong to an area", and that grouping is the least
+reliable output (section 3.2). The operation map answers a narrower question that
+static analysis can point at: what does one request do. It is stored in the
+snapshot as `operations`, next to the features, and nothing depends on features to
+build it.
+
+```txt
+routes + server actions ──▶ find the handler ──▶ walk the calls ──▶ card
+                                                 (checks, data, errors)
+client calls ──▶ match to operations ──▶ walk imports up to pages ──▶ callers, screens
+```
+
+Design rules:
+
+- **One card per thing that can be triggered**: endpoint, tRPC procedure, page,
+  server action. A card holds only facts with a file and, where it applies, a line.
+- **Silence over a wrong claim.** What is not followed is written in the card's
+  `gaps` or in project `notes`. "No check found" is never reported as public.
+- **A real type checker, in memory.** The architecture source files are parsed into
+  one TypeScript program whose imports resolve like the dependency graph. Packages
+  are not read from disk.
+- **Bounded work.** Calls stop 6 deep, each function body is read once, and data
+  access of a helper that most operations use is listed once.
+- **Non-fatal.** A handler that fails is marked partial; a failed map is a warning,
+  and analyze still succeeds.
+- **Read on demand.** `devmap trace` and `devmap data` (and the MCP tools) return
+  one card or one model, so an agent does not load the whole map.
+
+Cards are described in [commands.md](./commands.md#devmap-trace); implementation
+notes are in [guide/16-operation-map.md](./guide/16-operation-map.md).

@@ -1,0 +1,118 @@
+# 16. Operation Map
+
+**Source:** `packages/cli/src/analyzers/operations/`
+
+Features group files by area. The operation map answers a narrower question: what
+happens when one thing is triggered. It produces one card per endpoint, tRPC
+procedure, page and server action, stored in the snapshot as `operations`.
+`devmap trace` and `devmap data` read it ([command notes](./commands/10-trace-data.md)).
+
+The pipeline calls `buildOperationMap()` after feature detection (ch. 1). It takes
+the scanned files, the detected routes, the dependency graph and its import
+resolver, and the Prisma model names. It does not use features.
+
+## Layout
+
+| File | Role |
+| --- | --- |
+| `index.ts` | `buildOperationMap()`: drafts, cards, ids, shared helpers |
+| `sourceProgram.ts` | In-memory TypeScript program over the scanned files |
+| `resolve.ts` | From a name or expression to the function bodies it can run |
+| `handlers.ts` | Wrappers, middleware and re-exports around a handler |
+| `endpoints.ts`, `procedures.ts`, `pages.ts`, `serverActions.ts` | Find the code behind each kind of operation |
+| `facts.ts` | Walks a handler: data access, errors, checks, calls |
+| `dataAccess.ts`, `filterKeys.ts` | Recognize queries and read their filter keys |
+| `errorCodes.ts` | The status or code a node answers with |
+| `clientCalls.ts`, `callers.ts`, `directives.ts` | Who calls an operation, and from which pages |
+| `query.ts`, `format.ts` | Lookups and the text of a card |
+| `types.ts` | `OperationMap`, `Operation`, `DataAccess`, `Guard` |
+
+## One rule: silence over a wrong claim
+
+A card is read by someone about to change code. A missing fact costs a look at the
+source; an invented one costs a bug. So every fact carries a file, and what was not
+followed is written down: `gaps` on a card, `notes` for the project. `no check
+found` is a statement about the reading, not about the route.
+
+## A real type checker, without the file system
+
+`createSourceProgram()` builds a `ts.Program` from the scanned file contents. The
+compiler host reads nothing from disk, packages stay unresolved, and local imports
+go through the same resolver as the dependency graph, so aliases and workspace
+packages behave identically in both. `.vue`, `.svelte` and `.astro` files go
+through the analyzer's preprocessors first, and `lineOf()` adds the script's line
+offset back.
+
+Only `isArchitectureSource` files are parsed. Tests and samples never answer
+requests, and leaving them out roughly halves the parse on some projects.
+
+## Finding the handler
+
+`resolveEndpoint()` tries, in order: a route that names its controller method
+(AdonisJS, from the detector's `action` and `middleware`), an exported method
+(`GET`, a Remix `loader`), a NestJS controller method whose decorators compose to
+the path, a registration such as `router.get(path, auth, handler)`, and a default
+export of a file route.
+
+Registrations are matched by path suffix, because the file that registers a handler
+does not see the prefix its router is mounted under. Along the way it collects
+what runs before the handler: middleware of the same router or chain, guards
+mounted on a covering path, and route hooks.
+
+`peel()` separates `withAuth(withLimit(handler))` into the handler and its
+wrappers. A wrapper's body is walked too, and what it finds is reported under the
+wrapper's name.
+
+## Walking a handler
+
+`createFactCollector()` reads each function body once into an ordered list of steps
+(error, data access, session read, branch, call) and reuses it for every operation
+that reaches it. Calls are followed 6 deep.
+
+A direct callee becomes a **check** when it reads the session, or when it can
+answer 401 or 403 and also decides something. A helper that only builds an error
+response decides nothing, so it is not listed as a check. An auth code raised by the
+handler itself appears as `check in handler`.
+
+`foldSharedHelpers()` moves the data access of a helper used by at least 5
+operations and 40% of them into `shared`, so a session lookup is not repeated in
+every card.
+
+## Callers and screens
+
+`findClientCalls()` collects fetch-like calls, HTTP client methods, tRPC hooks and
+`/api/` strings. `matchRoute()` compares path segments and prefers the route with
+the most literal segments; a match made only of parameters is ignored.
+
+`screens` walks the import graph from the calling files up to pages. A plain file
+graph is too coarse for this, which showed up on large monorepos:
+
+- `declaringImports()` points a named import at the file that declares the name, so
+  one export of a barrel does not pull in all of them. Type-only imports link
+  nothing.
+- A page counts only when the call is in its own file or the chain passes through
+  browser code.
+- The walk stops at `"use server"` and `server-only` modules.
+- Path comparisons, type keys and module-level redirect URLs are not calls.
+
+It is still import-based. A shared provider can widen the list.
+
+## Failure
+
+A handler the checker cannot walk is marked `analysis failed for this handler` and
+the rest of the map continues. If building the whole map throws, the pipeline adds a
+warning and the analysis succeeds without `operations`.
+
+## Testing
+
+`test/operations.test.ts` builds small projects per framework and asserts guards,
+filter keys, errors, callers and screens, that the same project gives the same map,
+and what `trace`, `data` and `index.json` return. Fixtures miss what real
+repositories do, so changes to caller linking are also compared on large public
+projects.
+
+## See also
+
+- Ch. 3 for the route detectors that feed this map
+- Ch. 9 for the dependency graph and import resolver
+- Ch. 13 for how `index.json` points agents here

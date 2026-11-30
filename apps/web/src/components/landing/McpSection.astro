@@ -14,8 +14,9 @@ const steps = [
     <h2 class="section__title" id="mcp-title">Or let the agent ask.</h2>
     <p class="section__lede">
       <code>devmap mcp</code> runs DevMap as an MCP server. The agent calls a tool
-      and gets structured JSON back, so it reads only the part of the map it
-      needs. Read-only by default, and every answer says if the snapshot is stale.
+      and gets back only the part of the map it needs: one operation card, one
+      model, one file's impact. Read-only by default, and every answer says if
+      the snapshot is stale.
     </p>
   </div>
 
@@ -47,7 +48,7 @@ const steps = [
 
   <ul class="mcp__tools" aria-label="Tools the DevMap MCP server provides">
     {MCP_TOOLS.map((tool, i) => (
-      <li class="card mcp__tool" data-reveal style={`--i:${i % 4}`}>
+      <li class="card mcp__tool" data-reveal style={`--i:${i % 5}`}>
         <code>{tool.name}</code>
         <p>{tool.text}</p>
         {tool.needsAi && <span class="mcp__ai">needs --allow-ai</span>}
@@ -182,7 +183,7 @@ const steps = [
 
   @media (min-width: 62rem) {
     .mcp__tools {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
     }
   }
 

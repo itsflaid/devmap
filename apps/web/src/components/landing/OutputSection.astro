@@ -1,37 +1,36 @@
 ---
-// Excerpt of the .devmap/index.json that `devmap analyze` wrote for this
-// repository. Lines marked `hot` are the ones an agent reads first.
-const lines: Array<{ text: string; hot?: boolean }> = [
+import CodeCard, { type CodeLine } from "../ui/CodeCard.astro";
+
+// Excerpt of the .devmap/index.json that `devmap analyze` wrote for
+// github.com/itsflaid/devnote. Lines marked `hot` point to the operation map.
+const lines: CodeLine[] = [
   { text: "{" },
-  { text: '  "project": {' },
-  { text: '    "name": "devmap-workspace",' },
-  { text: '    "framework": "astro",' },
-  { text: '    "language": "typescript",' },
-  { text: '    "workspaceType": "monorepo"' },
-  { text: "  }," },
-  { text: '  "entryPoints": [', hot: true },
-  { text: '    "packages/cli/src/index.ts",', hot: true },
-  { text: '    "apps/web/src/pages/docs.astro",', hot: true },
-  { text: '    "apps/web/src/pages/index.astro"', hot: true },
-  { text: "  ],", hot: true },
-  { text: '  "criticalFiles": [' },
-  { text: '    "packages/cli/src/commands/analyze.ts",' },
-  { text: '    "packages/cli/src/commands/init.ts",' },
-  { text: '    "packages/cli/src/commands/map.ts"' },
+  { text: '  "project": { "name": "devnote", "framework": "nextjs" },' },
+  { text: '  "operations": {', hot: true },
+  { text: '    "counts": { "endpoints": 46, "pages": 11 },', hot: true },
+  { text: '    "dataModels": ["Snippet", "WorkspaceMember"],', hot: true },
+  { text: '    "commands": {', hot: true },
+  { text: '      "trace": "devmap trace <route, id or file>",', hot: true },
+  { text: '      "data": "devmap data <Model>"', hot: true },
+  { text: "    }", hot: true },
+  { text: "  },", hot: true },
+  { text: '  "entryPoints": [' },
+  { text: '    "apps/extension/src/extension.ts",' },
+  { text: '    "apps/web/src/app/layout.tsx"' },
   { text: "  ]," },
   { text: '  "features": [' },
   { text: "    {" },
-  { text: '      "name": "CLI Commands",' },
-  { text: '      "map": ".devmap/features/cli-commands.json"' },
+  { text: '      "name": "Authentication",' },
+  { text: '      "map": ".devmap/features/authentication.json"' },
   { text: "    }" },
   { text: "  ]" },
   { text: "}" }
 ];
 
 const files = [
-  { name: "index.json", note: "Start here. Entry points, critical files and a pointer to each feature." },
+  { name: "index.json", note: "Start here. How to query the operation map, plus entry points, critical files and features." },
   { name: "features/*.json", note: "One map per feature, with the files that implement it." },
-  { name: "snapshot.json", note: "The full analysis, read only when the two above are not enough." }
+  { name: "snapshot.json", note: "The full analysis, including every operation card. Agents query it instead of reading it." }
 ];
 ---
 
@@ -42,8 +41,8 @@ const files = [
     </h2>
     <p class="output__copy">
       <code>devmap analyze</code> writes a <code>.devmap</code> folder next to
-      your code. Agents open the small index first and follow it to the one
-      feature they need, instead of exploring the whole repository.
+      your code. Agents open the small index first, then ask for the one
+      operation or model they need, instead of exploring the whole repository.
     </p>
 
     <ol class="output__files">
@@ -60,17 +59,8 @@ const files = [
   </div>
 
   <figure class="output__figure" data-reveal style="--i:2">
-    <div class="code-card">
-      <div class="code-card__bar">
-        <span></span><span></span><span></span>
-        <b>.devmap/index.json</b>
-        <i>highlighted: entry points</i>
-      </div>
-      <pre class="code" tabindex="0"><code>{lines.map((line) => (
-        <span class:list={["code__line", { "code__line--hot": line.hot }]}>{line.text}</span>
-      ))}</code></pre>
-    </div>
-    <figcaption>Trimmed, from analyzing this repository.</figcaption>
+    <CodeCard title=".devmap/index.json" tag="highlighted: operations" lines={lines} />
+    <figcaption>Trimmed, from analyzing a Next.js project.</figcaption>
   </figure>
 </section>
 
@@ -157,84 +147,5 @@ const files = [
     font-size: 0.6875rem;
     text-align: right;
     color: var(--muted);
-  }
-
-  .code-card {
-    overflow: hidden;
-    border: 1px solid var(--night-rule);
-    border-radius: var(--radius-lg);
-    background: var(--night);
-    box-shadow: 0 30px 60px -30px rgba(20, 19, 17, 0.55);
-  }
-
-  .code-card__bar {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.85rem 1.1rem;
-    border-bottom: 1px solid var(--night-rule);
-  }
-
-  .code-card__bar span {
-    width: 0.65rem;
-    height: 0.65rem;
-    border-radius: 50%;
-    background: rgba(255, 255, 255, 0.16);
-  }
-
-  .code-card__bar b {
-    margin-left: 0.6rem;
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    font-weight: 400;
-    color: var(--night-text);
-  }
-
-  .code-card__bar i {
-    margin-left: auto;
-    font-family: var(--font-mono);
-    font-size: 0.6875rem;
-    font-style: normal;
-    color: #7aa7ff;
-  }
-
-  .code {
-    margin: 0;
-    padding: 1.1rem 0;
-    font-size: clamp(0.72rem, 1.5vw, 0.84rem);
-    line-height: 1.75;
-    color: var(--night-text);
-    overflow-x: auto;
-    counter-reset: line;
-  }
-
-  .code code {
-    display: block;
-    width: max-content;
-    min-width: 100%;
-  }
-
-  .code__line {
-    display: block;
-    padding-inline: 1.1rem 1.5rem;
-    border-left: 3px solid transparent;
-    white-space: pre;
-    counter-increment: line;
-  }
-
-  .code__line::before {
-    content: counter(line);
-    display: inline-block;
-    width: 2.25ch;
-    margin-right: 2ch;
-    text-align: right;
-    color: #5d5a53;
-    user-select: none;
-  }
-
-  .code__line--hot {
-    border-left-color: #7aa7ff;
-    background: rgba(122, 167, 255, 0.1);
-    color: #fff;
   }
 </style>

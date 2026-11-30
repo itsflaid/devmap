@@ -26,8 +26,8 @@ whole server in memory with a fake analyzer and a fake AI client.
 
 ## Reuse, not a second analyzer
 
-`map`, `flow`, `analyze` and `explain` each export a `run*` function
-(`runMap`, `runFlow`, `runAnalyze`, `runExplain`) that the CLI command wraps. The
+`map`, `flow`, `analyze`, `explain`, `trace` and `data` each export a `run*`
+function (`runMap`, `runFlow`, `runAnalyze`, `runExplain`, `runTrace`, `runData`) that the CLI command wraps. The
 MCP tools call the same functions with options that make them safe for a server:
 
 | Option | Where | Effect |
@@ -35,7 +35,7 @@ MCP tools call the same functions with options that make them safe for a server:
 | `write: false` | `runMap`, `runFlow` | Compute the result without writing `.devmap/maps` or `.devmap/flows` |
 | `narrate: false` | `runFlow` | Skip AI narration and do not even load the config |
 | `offline: true` | `runAnalyze` | No domain inference, no snapshot enrichment, no architecture interpretation |
-| `loaded` | `runMap`, `runFlow`, `runExplain` | Use a snapshot the caller already holds instead of re-reading and re-scanning |
+| `loaded` | `runMap`, `runFlow`, `runExplain`, `runTrace`, `runData` | Use a snapshot the caller already holds instead of re-reading and re-scanning |
 
 `offline` is the guarantee behind "static by default": with it set,
 `buildCallAI` is never called, so the AI config is never read. A test installs an
@@ -128,6 +128,8 @@ indefinitely:
 
 ## Tool results
 
+`devmap_trace` and `devmap_data` answer with `textResult()`: the compact card text,
+truncated like other text, followed by `snapshot.stale` lines. For the JSON tools,
 `ok()` and `fail()` wrap everything. `fail()` turns a `DevmapError` into
 `{ error, hint }` with `isError: true`, so an agent gets the same actionable text a
 person would see in the terminal ("Run devmap analyze first."). Unexpected errors

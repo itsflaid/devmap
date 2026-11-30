@@ -14,7 +14,7 @@ function parse(line: string): { kind: Kind; text: string } {
 
 <section class="commands section page" id="commands" aria-labelledby="commands-title">
   <div class="section__head" data-reveal>
-    <h2 class="section__title" id="commands-title">Nine commands.</h2>
+    <h2 class="section__title" id="commands-title">Eleven commands.</h2>
     <p class="section__lede">Pick one and see what it prints. Most of them need no API key.</p>
   </div>
 
@@ -58,8 +58,8 @@ function parse(line: string): { kind: Kind; text: string } {
                 <div class="cx">
                   <div class="cx__bar">
                     <span></span><span></span><span></span>
-                    <b>~/devmap</b>
-                    <i>{c.source === "real" ? "output from this repo" : "illustrative"}</i>
+                    <b>~/{c.project ?? "devmap"}</b>
+                    <i>{c.source !== "real" ? "illustrative" : c.project ? `output from ${c.project}` : "output from this repo"}</i>
                   </div>
                   <div class="cx__body" tabindex="0">
                     <p class="cx__cmd"><span class="cx__prompt" aria-hidden="true">$</span> {c.cmd}</p>

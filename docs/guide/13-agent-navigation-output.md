@@ -4,11 +4,22 @@
 
 Everything in chapters 1–12 builds a `ProjectMap` in memory. This chapter
 is where that data actually becomes the files an AI coding agent reads:
-`.devmap/index.json` and `.devmap/features/*.json`. If `docs/generated-files.md`
+`.devmap/index.json` and `.devmap/features/*.json`. The operation cards (ch. 16)
+are not written as files; `index.json` says how to ask for them. If `docs/generated-files.md`
 tells you *what* these files contain, this chapter explains *how* they're
 built and — more importantly — *why* the ranking inside them works the way
 it does. This is arguably the actual product: everything upstream exists to
 produce good input to this file.
+
+## The `operations` section: a pointer, not a copy
+
+`createOperationIndex()` adds counts per kind, up to 30 data models (the most used
+first), the project `notes`, and the `trace`/`data` commands and MCP tool names.
+It is left out when no operation was found, and the instructions then fall back to
+feature maps only.
+
+The cards stay in the snapshot on purpose. A project with 400 operations carries
+hundreds of kilobytes of cards, and an agent needs one or two of them for a task.
 
 ## Two views of the same features, at two granularities
 
@@ -104,10 +115,11 @@ Ch. 1 mentioned `ProjectMap.agentInstructions` — a structured object
 `agentInstructions` — but here it's a single prose string:
 
 ```
-"Read this file first. Pick the relevant feature by keywords, open its
-feature map, then inspect only source files listed in sourcePriority.
-Do not read snapshot.json unless index.json and feature maps are
-insufficient."
+"Read this file first. For work on an endpoint, procedure, page, server
+action or data model, ask the operation map before opening files:
+`devmap trace <route, id or file>` and `devmap data <Model>` ... For anything
+the map does not cover, pick a feature by keywords, open its feature map,
+then inspect only source files listed in sourcePriority. ..."
 ```
 
 These are **two separate fields, in two separate output files, with two

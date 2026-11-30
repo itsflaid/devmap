@@ -50,17 +50,46 @@ It analyzes your codebase and generates structured project intelligence that can
 
 Instead of rediscovering the codebase every time, agents and developers start with:
 
-- Project overview
-- Entry points
-- Feature maps
+- An operation map: what each endpoint, page and action checks, reads and writes
+- Project overview and entry points
 - Critical files
+- Feature maps
 - Architecture summaries
-- Navigation paths
 - Onboarding guidance
 
 Analyze once.
 
 Reuse everywhere.
+
+---
+
+## Operation Map
+
+Before changing what a request does, ask for its card. This one is from a real
+Next.js project:
+
+```txt
+$ devmap trace "POST /api/snippets/[id]/copy"
+
+POST /api/snippets/[id]/copy
+  file     apps/web/src/app/api/snippets/[id]/copy/route.ts:5
+  access   requireUserId (apps/web/src/lib/apiAuth.ts) -> 401
+  reads    Snippet.findFirst [where id, userId]  :10
+  writes   Snippet.update [where id]  :16
+  errors   401, 404
+  used by  apps/web/src/components/snippet/shared/CopyButton.tsx, ...
+  screens  /dashboard, /explore, /share/[shareId], /workspaces/[id]
+```
+
+`devmap data <Model>` answers the other direction: every operation that reads or
+writes a model, with the filter keys of each query.
+
+Cards come from static reading of JavaScript and TypeScript. They name what was
+seen, with a file and line, and say where reading stopped. `no check found` does
+not mean a route is public: global middleware and hooks are only noted. Coverage
+and limits are in [docs/commands.md](./docs/commands.md#devmap-trace).
+
+---
 
 Without DevMap:
 
@@ -112,9 +141,13 @@ devmap init
 
 devmap analyze
   → runs static analysis
+  → builds the operation map
   → builds project intelligence
   → generates navigation files
   → generates reusable context
+
+devmap trace / devmap data
+  → answer one question from that context
 
 Generated Context
   → reusable across sessions
@@ -132,18 +165,18 @@ Generated Context
 | `AGENTS.md`               | Agent instructions              |
 | `.devmap/index.json`      | Agent entry point               |
 | `.devmap/features/*.json` | Feature-level navigation        |
-| `.devmap/snapshot.json`   | Complete project intelligence   |
+| `.devmap/snapshot.json`   | Complete project intelligence, including the operation map |
 
 Recommended navigation order for agents:
 
 ```txt
 index.json
    ↓
-feature map
+devmap trace / devmap data
    ↓
-relevant source files
+the files and lines they name
    ↓
-snapshot.json (last resort)
+feature maps, then snapshot.json, when the map does not cover the task
 ```
 
 The snapshot remains the complete project context and can also be copied into web-based AI tools when needed.
@@ -186,9 +219,9 @@ Agent
    ↓
 index.json
    ↓
-feature map
+devmap trace / devmap data
    ↓
-relevant files
+named files and lines
    ↓
 Start task
 ```
@@ -227,6 +260,8 @@ you start it with `--allow-ai`).
 | Tool | Answers |
 | ---- | ------- |
 | `devmap_overview` | What is this project? Entry points, critical files, features, flows |
+| `devmap_trace` | What does this endpoint, page or action check, read, write and answer? |
+| `devmap_data` | Which operations read and write this model? |
 | `devmap_map` | How is this feature or file wired? |
 | `devmap_flow` | How does this request or feature work end to end? |
 | `devmap_routes` | Which pages and API routes exist? |
@@ -285,11 +320,21 @@ Use your preferred AI tool to change it.
 - Vue — Vue Router route arrays
 - Svelte — `svelte-spa-router` maps
 
+### Operation map
+
+Endpoints, pages and server actions of the frameworks above, plus tRPC procedures.
+JavaScript and TypeScript only.
+
 ### Databases
 
-- Prisma — full field + relation extraction
-- Raw SQL (`pg`, `mysql2`, `better-sqlite3`) — table names only
-- Drizzle, Mongoose, Supabase, TypeORM — detected as dependency only
+| Database layer | Schema (entities) | Reads and writes in the operation map |
+| --- | --- | --- |
+| Prisma | Fields and relations | Yes |
+| Drizzle | Columns and foreign keys | Yes |
+| TypeORM | Detected | Repository calls |
+| Supabase | Detected | `.from()` queries |
+| Raw SQL (`pg`, `mysql2`, `better-sqlite3`) | Table names | Listed without table names (Prisma raw queries) |
+| Mongoose | Detected | No |
 
 ### Planned
 

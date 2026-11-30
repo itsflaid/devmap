@@ -35,8 +35,9 @@ not part of the system DevMap analyzes projects with.
 
 ## Reading order
 
-The 15 numbered chapters follow the same order data actually flows through
-`createProjectMap()` (see [`01-pipeline-orchestration.md`](./01-pipeline-orchestration.md)).
+Chapters 1–15 follow roughly the order data flows through `createProjectMap()`
+(see [`01-pipeline-orchestration.md`](./01-pipeline-orchestration.md)); chapter 16
+covers the operation map, which that pipeline builds after feature detection.
 Read them in order for a first pass; use them as reference after that.
 
 ### The system, chapter by chapter
@@ -56,6 +57,7 @@ Read them in order for a first pass; use them as reference after that.
 13. [Agent Navigation Output](./13-agent-navigation-output.md) — what actually gets written to `.devmap/index.json` and `.devmap/features/*.json`, and the scoring behind it
 14. [Snapshot, Cache & Config](./14-snapshot-cache-and-config.md) — snapshot persistence/versioning, MD5 vs SHA-256, global vs. project-local config layering
 15. [Onboarding System](./15-onboarding-system.md) — the bilingual (EN/ID) project-narration engine that powers `devmap onboarding` (the command itself is documented separately, see below)
+16. [Operation Map](./16-operation-map.md) — one card per endpoint, procedure, page and server action: finding the handler, walking its calls, and linking callers and pages
 
 ### The commands, one file each
 
@@ -63,7 +65,7 @@ Read them in order for a first pass; use them as reference after that.
 registered CLI command, focused on implementation (dependency injection
 pattern, JSON-mode branching, error handling), not user-facing usage:
 
-- [`init`](./commands/01-init.md) · [`analyze`](./commands/02-analyze.md) · [`onboarding`](./commands/03-onboarding.md) · [`map`](./commands/04-map.md) · [`flow`](./commands/05-flow.md) · [`explain`](./commands/06-explain.md) · [`config`](./commands/07-config.md) · [`doctor`](./commands/08-doctor.md) · [`mcp`](./commands/09-mcp.md)
+- [`init`](./commands/01-init.md) · [`analyze`](./commands/02-analyze.md) · [`onboarding`](./commands/03-onboarding.md) · [`map`](./commands/04-map.md) · [`flow`](./commands/05-flow.md) · [`explain`](./commands/06-explain.md) · [`config`](./commands/07-config.md) · [`doctor`](./commands/08-doctor.md) · [`mcp`](./commands/09-mcp.md) · [`trace` and `data`](./commands/10-trace-data.md)
 
 ## A running theme
 

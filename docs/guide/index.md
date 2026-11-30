@@ -163,6 +163,13 @@ handles at the AI-prompt level — this one applied to the human-facing
 narrative instead — and flags this as the **third** independent "what to
 read first" ranking in the codebase, alongside ch. 1's and ch. 13's.
 
+### `16-operation-map.md`
+Covers `analyzers/operations/` — the snapshot's `operations`. Explains the
+in-memory TypeScript program, how a route is traced to its handler, how a walk
+turns calls into access checks, data reads and writes and error codes, how callers
+and pages are linked without letting barrel imports widen them, and the rule that a
+card stays silent rather than claim something it did not read.
+
 ---
 
 ## Command docs (`guide/commands/`)
@@ -236,3 +243,7 @@ front-end. Explains why stdout becomes a protocol (the `console.*` redirect plus
 a second analyzer, the snapshot provider's mtime and TTL caches, the single-flight
 refresher with a cross-process lock, why `devmap_explain` is registered only with
 `--allow-ai`, and what `aiDataDropped` protects.
+
+### `10-trace-data.md`
+Covers `commands/trace.ts`. Explains the shared core behind `devmap trace`,
+`devmap data` and their MCP tools, how a target resolves, and the output limits.

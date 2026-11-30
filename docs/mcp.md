@@ -6,7 +6,7 @@ instead of reading a dumped context file or exploring the repository from scratc
 
 ```txt
 Agent  ──tool call──▶  devmap mcp  ──reads──▶  .devmap/snapshot.json
-        ◀─structured JSON─
+        ◀─── answer ──────
 ```
 
 The CLI and the MCP server share one analyzer and one snapshot. The server is a
@@ -18,7 +18,7 @@ thin layer: it never has its own copy of the analysis.
 |---|---|---|
 | Who calls it | You, or an agent through the shell | The agent, directly |
 | Context | `DEVMAP.md` / `AGENTS.md` read at the start | Specific questions answered when needed (fewer tokens) |
-| Output | Text, Markdown, files | Structured JSON |
+| Output | Text, Markdown, files | Structured JSON; compact text for `trace` and `data` |
 | Freshness | Stale until you run `devmap analyze` | Every answer says whether it is stale; can refresh |
 | Works with | Any agent that can read files | Clients that support MCP |
 
@@ -47,10 +47,10 @@ claude mcp add devmap -- npx -y @flaid/devmap mcp
 
 **3. Ask the agent**
 
-> "Use DevMap to explain how authentication works, then tell me what I would break by changing `lib/session.ts`."
+> "Use DevMap to check who can call `POST /api/posts` and what it writes, then tell me what I would break by changing `lib/session.ts`."
 
-The agent starts with `devmap_overview`, traces flows with `devmap_flow`, and
-checks `devmap_impact` before touching a shared file.
+The agent starts with `devmap_overview`, reads the operation with `devmap_trace`,
+and checks `devmap_impact` before touching a shared file.
 
 ---
 
@@ -167,12 +167,15 @@ stdout carries the JSON-RPC stream only. Logs go to stderr.
 
 ## Tools
 
-All tools return one JSON document. Every result that comes from the snapshot
-includes `snapshot: { generatedAt, stale }`.
+`devmap_trace` and `devmap_data` return compact text that ends with a
+`snapshot.stale:` line. The other tools return one JSON document, and every result
+that comes from the snapshot includes `snapshot: { generatedAt, stale }`.
 
 | Tool | Purpose | Writes? |
 |---|---|---|
 | [`devmap_overview`](#devmap_overview) | Start here: framework, entry points, critical files, features, flows | No |
+| [`devmap_trace`](#devmap_trace) | What one endpoint, procedure, page or action checks, reads, writes and answers | No |
+| [`devmap_data`](#devmap_data) | Which operations read and write a data model | No |
 | [`devmap_map`](#devmap_map) | Dependency map of the project, one feature, or one file | No |
 | [`devmap_flow`](#devmap_flow) | Trace a feature or API request end to end | No |
 | [`devmap_routes`](#devmap_routes) | List page and API routes | No |
@@ -186,6 +189,38 @@ includes `snapshot: { generatedAt, stale }`.
 No input. Returns `project`, `stats`, `entryPoints`, `criticalFiles`, `features`
 (name, purpose, confidence, entry point, file count), `flows`, `routeCounts`,
 `database`, `externalServices`, `recommendedPath` and `nextSteps`.
+
+### `devmap_trace`
+
+Call this before changing what a route does.
+
+| Input | Type | Notes |
+|---|---|---|
+| `target` | string, optional | An id (`POST /api/users`), a path (`/api/users/:id`), a procedure (`post.create`), an action name or a file. Omit to list operations |
+| `limit` | 1–200, optional | Cards for a target (default 5), or ids when listing (default 150) |
+
+Returns the same cards as [`devmap trace`](./commands.md#devmap-trace): file and
+line, wrappers, access checks, reads and writes with their filter keys, calls,
+errors, callers, pages and `partial` lines, followed by project `note:` lines.
+The card lines and their limits are described there. `no check found` means none
+was seen, not that the route is public.
+
+### `devmap_data`
+
+Call this before changing a schema, or to check how rows are scoped to an owner.
+
+| Input | Type | Notes |
+|---|---|---|
+| `model` | string, optional | Model or table name. Omit to list models with their counts |
+| `access` | `read` \| `write`, optional | Only reads or only writes |
+| `limit` | 1–200, optional | Uses per list (default 40) |
+
+Returns the model's fields when the schema declares them, then each operation that
+writes or reads it with the method, filter keys, file and line.
+
+A snapshot made by an older DevMap has no operation map; both tools then return an
+error that asks for `devmap analyze --fresh` (or `devmap_analyze` with
+`fresh: true`).
 
 ### `devmap_map`
 
@@ -405,7 +440,9 @@ that file can be sent to your provider.
 ## Limits
 
 - Analysis depth follows the rest of DevMap: JS/TS ecosystems first. Other languages
-  have fewer graph edges, so `devmap_impact` is less complete for them.
+  have fewer graph edges, so `devmap_impact` is less complete for them, and they
+  have no operation cards.
+- Operation cards have their own [limits](./commands.md#limits).
 - The stale check re-scans the project's files, so on a very large repository it is
   not free (hence the 10 second cache).
 - The server serves one project (`--root`). Register one server per project.

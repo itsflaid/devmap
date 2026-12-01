@@ -1,4 +1,6 @@
 import { compareText } from "../../utils/compare.js";
+import { OTHER_AREA } from "./areas.js";
+import { RAW_SQL } from "./dataAccess.js";
 import type { DataAccess, Operation, OperationMap, SharedHelper } from "./types.js";
 
 /** Lookups over a stored operation map: by operation, and by data model. */
@@ -80,6 +82,68 @@ export function summarizeModels(map: OperationMap, declared: string[] = []): Mod
       operations: value.operations.size
     }))
     .sort((left, right) => compareText(left.model, right.model));
+}
+
+export type AreaSummary = {
+  name: string;
+  operations: Operation[];
+  /** Models its operations write, shared helpers included; most written first. */
+  writes: string[];
+  /** Shared helpers its operations go through that write something. */
+  shared: Array<{ name: string; writes: string[] }>;
+};
+
+/** The areas of a map, largest first and `other` last. Older snapshots have none. */
+export function summarizeAreas(map: OperationMap, declared: string[] = []): AreaSummary[] {
+  const areas = new Map<string, Operation[]>();
+  for (const operation of map.operations) {
+    if (!operation.area) continue;
+    const members = areas.get(operation.area);
+    if (members) members.push(operation);
+    else areas.set(operation.area, [operation]);
+  }
+
+  return [...areas]
+    .map(([name, operations]) => {
+      const helpers = map.shared.filter((helper) =>
+        operations.some((operation) => usesHelper(operation, helper)));
+      return {
+        name,
+        operations,
+        writes: modelsOf(
+          [...operations.flatMap((operation) => operation.data), ...helpers.flatMap((helper) => helper.data)],
+          "write",
+          declared
+        ),
+        shared: helpers
+          .map((helper) => ({ name: helper.name, writes: modelsOf(helper.data, "write", declared) }))
+          .filter((helper) => helper.writes.length > 0)
+      };
+    })
+    .sort((left, right) =>
+      Number(left.name === OTHER_AREA) - Number(right.name === OTHER_AREA)
+      || right.operations.length - left.operations.length
+      || compareText(left.name, right.name));
+}
+
+/** Model names with one kind of access, the most frequent first. */
+export function modelsOf(data: DataAccess[], kind: DataAccess["access"], declared: string[] = []): string[] {
+  const counts = new Map<string, number>();
+  for (const access of data) {
+    if (access.access !== kind) continue;
+    const name = access.model === RAW_SQL ? "raw SQL" : modelName(access.model, declared);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return [...counts]
+    .sort(([left, leftCount], [right, rightCount]) => rightCount - leftCount || compareText(left, right))
+    .map(([name]) => name);
+}
+
+export function usesHelper(operation: Operation, helper: SharedHelper): boolean {
+  // A wrapper is written with its arguments: `withWorkspace({ ... })`.
+  const named = (name: string) => name === helper.name || name.startsWith(`${helper.name}(`);
+  const same = (call: { name: string; file?: string }) => named(call.name) && call.file === helper.file;
+  return operation.calls.some(same) || operation.guards.some(same) || operation.wrappers.some(named);
 }
 
 /** Models the code declares. Entities guessed from route names do not count. */

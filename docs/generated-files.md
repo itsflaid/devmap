@@ -84,8 +84,8 @@ Contains:
 - Project identity
 - `agentInstructions`: how to navigate
 - `operations`: how many endpoints, procedures, pages and actions were found, the
-  data models they touch, checks that are not followed, and the commands that
-  answer questions about them
+  areas they fall into, the data models they touch, checks that are not followed,
+  and the commands that answer questions about them
 - Entry points
 - Critical files
 - Feature navigation
@@ -94,6 +94,14 @@ Contains:
 {
   "operations": {
     "counts": { "endpoints": 46, "procedures": 0, "pages": 11, "actions": 0 },
+    "areas": [
+      {
+        "name": "collections",
+        "operations": 7,
+        "writes": ["Collection", "SnippetCollection"],
+        "file": ".devmap/areas/collections.md"
+      }
+    ],
     "dataModels": ["Snippet", "WorkspaceMember", "SavedSnippet", "..."],
     "notes": ["apps/web/src/proxy.ts runs before matching requests; its checks are not in the cards."],
     "commands": {
@@ -110,6 +118,45 @@ Contains:
 
 This file intentionally stays compact. The operation cards are not copied into it:
 asking for one card costs far less context than reading all of them.
+
+---
+
+## .devmap/areas/*.md
+
+Generated during:
+
+```bash
+devmap analyze
+```
+
+One Markdown file per area of the operation map, one line per operation. It is the
+overview between `index.json` and a card, readable without the CLI.
+
+```md
+# collections: 7 operations
+writes: Collection, SnippetCollection
+files are under apps/web/src/app/api/collections/
+
+- GET /api/collections | route.ts:7 | access requireUserId | reads Collection
+- POST /api/collections | route.ts:19 | access requireUserId | writes Collection
+- DELETE /api/collections/[id] | [id]/route.ts:26 | access requireUserId | writes Collection
+
+Details: devmap trace "<first column>" (MCP: devmap_trace).
+```
+
+An area comes from the URL, the tRPC router or, for a server action, the folder:
+
+- `api`, `trpc`, `rest`, version segments, route groups and parameters are skipped,
+  as is a one or two letter prefix before a parameter (`/t/:team/documents`)
+- the first word left is the area; `snippet` and `snippets` are one area, named by
+  the spelling used most
+- an operation alone in its area goes to `other`; a path with no fixed word is in `root` when other paths share it, otherwise in `other`
+- an area of more than 25 operations is split by the next word (`websites/sessions`);
+  a part with fewer than 3 stays in the parent
+
+Each operation is in exactly one area. No area file is written when no operation was
+found. A line lists at most three checks and six models per kind, and ends with
+`+N` when it holds more.
 
 ---
 

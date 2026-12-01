@@ -30,9 +30,15 @@ export type Guard = {
   file?: string;
   /** Statuses or error codes it can answer with; empty for a plain session read. */
   errors: string[];
+  /**
+   * Line of the operation's own file where it is first called, or where the handler
+   * first refuses; absent for wrappers, middleware and checks made in another file.
+   */
+  line?: number;
 };
 
-export type ProjectCall = { name: string; file: string };
+/** `line` is the first call in the operation's own file; `file` is where the callee is. */
+export type ProjectCall = { name: string; file: string; line?: number };
 
 export type Operation = {
   /** Unique within the map, e.g. `POST /api/users` or `action createUser (src/actions.ts)`. */
@@ -43,6 +49,10 @@ export type Operation = {
   path: string;
   file: string;
   line?: number;
+  /** Group this operation belongs to, from its URL, router or folder. */
+  area?: string;
+  /** Files whose code was read for this operation, its own file included. */
+  files?: string[];
   /** Higher-order functions, procedure bases and middleware around the handler. */
   wrappers: string[];
   guards: Guard[];

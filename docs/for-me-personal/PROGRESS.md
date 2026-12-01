@@ -1,6 +1,24 @@
 # Progress DevMap
 
-Terakhir diperbarui: 2026-11-30
+Terakhir diperbarui: 2026-12-01
+
+## Update 2026-12-01
+
+### Map pengganti fitur, PR A: area dan data baru — branch `feat/map-areas`
+
+- Disepakati: sebutannya **map** (isinya *operation*, kelompoknya *area*), `flow` nanti jadi
+  `trace --diagram` (`flow` tinggal alias), `init` boleh mengganti blok `AGENTS.md` miliknya
+  sendiri dengan konfirmasi. Rilis 0.11.0 hanya setelah semua tahap selesai.
+- Tahap: A (ini, tidak breaking), B (`map`, `trace --diagram`, `impact`, `find`, `explain`,
+  onboarding, MCP, ranking), C (fallback repo tanpa operation, jenis `command` dan `export`),
+  D (hapus kode fitur, docs, landing).
+- `operations[].area` dari URL, router tRPC atau folder server action; tiap operation tepat
+  satu area. `analyze` menulis `.devmap/areas/<id>.md`, `index.json` memuat daftar area.
+- `operations[].files` (file yang kodenya dibaca) dan `line` pada check dan call yang ditulis
+  di file operation itu sendiri. Dipakai tahap B.
+- Nama area memakai ejaan yang ada di kode (`collections`, bukan `collection` seperti di
+  contoh rancangan), supaya tidak muncul potongan aneh seperti `statu`.
+- Fitur, `features/*.json`, blok `AGENTS.md` dan website belum disentuh.
 
 ## Update 2026-11-30
 

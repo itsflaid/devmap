@@ -600,6 +600,8 @@ Design rules:
   are not read from disk.
 - **Bounded work.** Calls stop 6 deep, each function body is read once, and data
   access of a helper that most operations use is listed once.
+- **Areas from what the code says.** Each operation is in one group named after its
+  URL, router or folder, never after a guess. `.devmap/areas/*.md` lists them.
 - **Non-fatal.** A handler that fails is marked partial; a failed map is a warning,
   and analyze still succeeds.
 - **Read on demand.** `devmap trace` and `devmap data` (and the MCP tools) return

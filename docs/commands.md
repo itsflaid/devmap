@@ -162,7 +162,8 @@ stored model with `devmap config model <model-id>`.
   server action, read by [`devmap trace`](#devmap-trace) and
   [`devmap data`](#devmap-data)
 * Generate architecture overview
-* Generate `.devmap/index.json` and `.devmap/features/*.json` for agents
+* Generate `.devmap/index.json`, `.devmap/areas/*.md` and
+  `.devmap/features/*.json` for agents
 * Save snapshot to `.devmap/snapshot.json`
 
 The lightweight index gives agents a concise project summary, an `operations`
@@ -196,6 +197,7 @@ Terminal Output
 
 ```txt
 .devmap/index.json
+.devmap/areas/*.md
 .devmap/features/*.json
 .devmap/snapshot.json
 ```

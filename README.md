@@ -164,6 +164,7 @@ Generated Context
 | `DEVMAP.md`               | DevMap project documentation    |
 | `AGENTS.md`               | Agent instructions              |
 | `.devmap/index.json`      | Agent entry point               |
+| `.devmap/areas/*.md`      | One line per operation, by area |
 | `.devmap/features/*.json` | Feature-level navigation        |
 | `.devmap/snapshot.json`   | Complete project intelligence, including the operation map |
 

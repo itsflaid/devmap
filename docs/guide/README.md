@@ -54,7 +54,7 @@ Read them in order for a first pass; use them as reference after that.
 10. [Frontend Page Features](./10-frontend-page-features.md) — turning pages and client-side routes into features for Next/Nuxt/SvelteKit/React Router/Vue Router
 11. [AI Domain Inference](./11-ai-domain-inference.md) — the ownership-topology heuristics, SHA-256 caching, and the prompt safeguard against naming false positives
 12. [AI Provider & Context Builder](./12-ai-provider-and-context-builder.md) — the Groq/OpenRouter clients, retry/fallback/streaming, and the retrieval engine behind `devmap explain`
-13. [Agent Navigation Output](./13-agent-navigation-output.md) — what actually gets written to `.devmap/index.json` and `.devmap/features/*.json`, and the scoring behind it
+13. [Agent Navigation Output](./13-agent-navigation-output.md) — what actually gets written to `.devmap/index.json`, `.devmap/areas/*.md` and `.devmap/features/*.json`, and the scoring behind it
 14. [Snapshot, Cache & Config](./14-snapshot-cache-and-config.md) — snapshot persistence/versioning, MD5 vs SHA-256, global vs. project-local config layering
 15. [Onboarding System](./15-onboarding-system.md) — the bilingual (EN/ID) project-narration engine that powers `devmap onboarding` (the command itself is documented separately, see below)
 16. [Operation Map](./16-operation-map.md) — one card per endpoint, procedure, page and server action: finding the handler, walking its calls, and linking callers and pages

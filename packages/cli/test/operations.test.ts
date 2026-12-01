@@ -164,6 +164,58 @@ test("Next.js: guards, filter keys, errors, callers and screens", async () => {
   });
 });
 
+test("operations carry their area, the files read and the lines of calls and checks", async () => {
+  await withMap(nextApp, (_map, operations) => {
+    const read = operation(operations, "GET /api/posts/[id]");
+    assert.equal(read.area, "posts");
+    assert.deepEqual(read.files, ["src/app/api/posts/[id]/route.ts", "src/lib/errors.ts", "src/lib/guard.ts"]);
+    assert.deepEqual(read.guards.map((guard) => [guard.name, guard.line]), [["requireUser", 5]]);
+    assert.deepEqual(read.calls.map((call) => [call.name, call.line]), [["requireUser", 5], ["jsonError", 8]]);
+
+    // The layout checks in its own file, so the page has no line to point at.
+    const page = operation(operations, "PAGE /posts");
+    assert.deepEqual(page.guards.map((guard) => [guard.name, guard.line]), [["layout (dash)", undefined]]);
+    assert.ok(page.files!.some((file) => file.endsWith("layout.tsx")), page.files!.join(", "));
+  });
+});
+
+test("lines point at the handler's own checks, not at wrappers", async () => {
+  await withMap({
+    "package.json": pkg({ express: "5.0.0" }),
+    "src/providers.ts": lines(
+      "export class Provider { url() { return '/'; } }",
+      "export const first = new Provider();",
+      "export const second = new Provider();"
+    ),
+    "src/auth.ts": lines(
+      "export const requireAuth = (req: any, res: any, next: any) => {",
+      "  if (!req.user) return res.status(401).end();",
+      "  next();",
+      "};"
+    ),
+    "src/app.ts": lines(
+      'import express from "express";',
+      'import { requireAuth } from "./auth";',
+      'import { first, second } from "./providers";',
+      "const app = express();",
+      'app.get("/link", requireAuth, (req: any, res: any) => {',
+      "  if (!req.query.id) {",
+      "    return res.status(403).end();",
+      "  }",
+      "  res.json([first.url(), second.url()]);",
+      "});"
+    )
+  }, (_map, operations) => {
+    const link = operation(operations, "GET /link");
+    assert.deepEqual(link.guards.map((guard) => [guard.name, guard.line]), [
+      ["requireAuth", undefined], ["check in handler", 7]
+    ]);
+    // Two objects sharing a method are two calls.
+    assert.deepEqual(link.calls.map((call) => [call.name, call.line]), [["first.url", 9], ["second.url", 9]]);
+    assert.deepEqual(link.files, ["src/app.ts", "src/auth.ts", "src/providers.ts"]);
+  });
+});
+
 test("Next.js: re-exported and package handlers, and project notes", async () => {
   await withMap(nextApp, (_map, operations) => {
     assert.deepEqual(access(operation(operations, "DELETE /api/legacy").data), ["Post.delete [id]"]);
@@ -615,7 +667,7 @@ test("a helper most operations use is listed once", async () => {
 test("index.json sends agents to the operation map and keeps the feature maps", async () => {
   await withMap(nextApp, async (map, operations, root) => {
     assert.equal(map.agentInstructions.defaultMode, "operation-map-first");
-    const { featurePaths } = await writeAgentNavigationFiles(root, map);
+    const { featurePaths, areaPaths } = await writeAgentNavigationFiles(root, map);
     const index = JSON.parse(await readFile(join(root, ".devmap", "index.json"), "utf8"));
 
     assert.match(index.agentInstructions, /devmap trace/);
@@ -625,6 +677,14 @@ test("index.json sends agents to the operation map and keeps the feature maps", 
     assert.ok(index.operations.dataModels.includes("Post"), index.operations.dataModels.join(", "));
     assert.equal(index.operations.commands.data, "devmap data <Model>");
     assert.equal(index.features.length, featurePaths.length);
+
+    const areas = index.operations.areas as Array<{ name: string; operations: number; writes?: string[]; file: string }>;
+    assert.equal(areas.reduce((sum, area) => sum + area.operations, 0), operations.operations.length);
+    assert.equal(areas.length, areaPaths.length);
+    const posts = areas.find((area) => area.name === "posts")!;
+    assert.deepEqual(posts.writes, ["Post"]);
+    assert.match(await readFile(join(root, posts.file), "utf8"), /^- GET \/api\/posts\/\[id\] \| /m);
+    assert.match(index.agentInstructions, /operations\.areas/);
   });
 
   await withMap({
@@ -632,7 +692,8 @@ test("index.json sends agents to the operation map and keeps the feature maps", 
     "src/index.ts": "export const start = () => true;\n"
   }, async (map, _operations, root) => {
     assert.equal(map.agentInstructions.defaultMode, "feature-map-first");
-    await writeAgentNavigationFiles(root, map);
+    const { areaPaths } = await writeAgentNavigationFiles(root, map);
+    assert.deepEqual(areaPaths, []);
     const index = JSON.parse(await readFile(join(root, ".devmap", "index.json"), "utf8"));
     assert.equal("operations" in index, false);
     assert.doesNotMatch(index.agentInstructions, /devmap trace/);

@@ -13,6 +13,8 @@ import type { DataAccess, Guard, ProjectCall } from "./types.js";
 export type FoundAccess = DataAccess & { viaKey?: string };
 
 export type Facts = {
+  /** Files whose code was walked. */
+  files: string[];
   data: FoundAccess[];
   errors: string[];
   guards: Guard[];
@@ -28,17 +30,30 @@ export type Entry = {
   exclude?: ts.Node[];
 };
 
-export type FactCollector = (entries: Entry[], options?: { followJsx?: boolean }) => Facts;
+export type CollectOptions = {
+  followJsx?: boolean;
+  /** The operation's file: calls and checks written there get a line. */
+  home?: string;
+};
+
+export type FactCollector = (entries: Entry[], options?: CollectOptions) => Facts;
 
 type Body = ts.FunctionLikeDeclaration | ts.SourceFile;
+type Site = { file: string; line: number };
 
 /** One thing a function body does, in source order. */
 type Step =
-  | { type: "error"; code: string }
+  | { type: "error"; code: string; site: Site }
   | { type: "data"; access: DataAccess }
-  | { type: "session"; name: string }
+  | { type: "session"; name: string; site: Site }
   | { type: "branch" }
-  | { type: "call"; name: string; targets: ts.FunctionLikeDeclaration[]; throughInterface: boolean };
+  | {
+    type: "call";
+    name: string;
+    targets: ts.FunctionLikeDeclaration[];
+    throughInterface: boolean;
+    site: Site;
+  };
 
 const MAX_DEPTH = 6;
 /** The handler refuses requests itself. */
@@ -78,26 +93,34 @@ export function createFactCollector(program: SourceProgram, models: DataModels):
       }
       return steps;
     };
-    return collect(entries, program, stepsOf);
+    return collect(entries, program, stepsOf, options.home);
   };
 }
 
 function collect(
   entries: Entry[],
   program: SourceProgram,
-  stepsOf: (body: Body, exclude?: ts.Node[]) => Step[]
+  stepsOf: (body: Body, exclude?: ts.Node[]) => Step[],
+  home?: string
 ): Facts {
   const root = sink();
+  const files = new Set<string>();
+  let refusedAt: number | undefined;
   const guards = new Map<string, Guard>();
   const calls = new Map<string, ProjectCall & { key: string }>();
   const errors = new Set<string>();
 
-  const addGuard = (key: string, guard: Guard) => {
-    if (!guards.has(key)) guards.set(key, guard);
+  const lineOf = (site: Site | undefined) => site && site.file === home ? { line: site.line } : {};
+
+  /** Keeps the first mention, and the first line any mention has. */
+  const keep = <T extends { line?: number }>(map: Map<string, T>, key: string, value: T) => {
+    const known = map.get(key);
+    if (!known) map.set(key, value);
+    else if (known.line === undefined && value.line !== undefined) known.line = value.line;
   };
 
   /** Folds what one direct callee (or wrapper) leads to into the handler's facts. */
-  const merge = (child: Sink, name: string, file: string, key: string) => {
+  const merge = (child: Sink, name: string, file: string, key: string, site?: Site) => {
     for (const access of child.data) root.data.push({ ...access, via: name, viaKey: key });
     for (const gap of child.gaps) root.gaps.add(gap);
     for (const code of child.own) errors.add(code);
@@ -105,7 +128,7 @@ function collect(
     if (child.session || (auth.length > 0 && (child.branches || child.data.length > 0))) {
       const own = [...child.own].filter((code) => auth.length > 0 || code === "redirect");
       const codes = [...new Set([...auth, ...own])].sort();
-      addGuard(key, { name, file, errors: codes });
+      keep(guards, key, { name, file, errors: codes, ...lineOf(site) });
       for (const code of codes) errors.add(code);
     }
   };
@@ -114,12 +137,14 @@ function collect(
     const wholeFile = ts.isSourceFile(body) ? body : undefined;
     if (seen.has(body)) return;
     seen.add(body);
+    files.add(program.pathOf(body));
 
     for (const step of stepsOf(body, exclude)) {
       if (step.type === "error") {
         into.all.add(step.code);
         // At depth 0 the body is the handler's; at depth 1 it is the callee the sink is for.
         if (depth <= 1) into.own.add(step.code);
+        if (depth === 0 && isAuthCode(step.code)) refusedAt ??= lineOf(step.site).line;
       } else if (step.type === "data") {
         into.data.push({ ...step.access });
         if (step.access.model === RAW_SQL) into.gaps.add("raw SQL: tables and filters are not read");
@@ -130,7 +155,7 @@ function collect(
         into.branches = true;
       } else if (step.type === "session") {
         into.session = true;
-        if (depth === 0) addGuard(step.name, { name: step.name, errors: [] });
+        if (depth === 0) keep(guards, step.name, { name: step.name, errors: [], ...lineOf(step.site) });
       } else {
         // A function of a file that is walked whole has been read already.
         const targets = step.targets.filter((target) =>
@@ -149,10 +174,11 @@ function collect(
           }
           const file = program.pathOf(target);
           const key = `${file}:${target.pos}`;
-          calls.set(key, { name: step.name, file, key });
+          // Two objects can share one method, and the handler calls both.
+          keep(calls, `${key} ${step.name}`, { name: step.name, file, key, ...lineOf(step.site) });
           const child = sink();
           run(target, child, 1, new Set(seen));
-          merge(child, step.name, file, key);
+          merge(child, step.name, file, key, step.site);
         }
       }
     }
@@ -172,7 +198,11 @@ function collect(
   }
   for (const code of root.own) errors.add(code);
   const inline = [...root.own].filter(isAuthCode).sort();
-  if (inline.length > 0) addGuard("inline", { name: INLINE_CHECK, errors: inline });
+  if (inline.length > 0) {
+    keep(guards, "inline", {
+      name: INLINE_CHECK, errors: inline, ...(refusedAt === undefined ? {} : { line: refusedAt })
+    });
+  }
 
   const unique = new Map<string, FoundAccess>();
   for (const access of root.data) {
@@ -185,6 +215,7 @@ function collect(
   const named = new Set(found.flatMap((guard) => guard.file ? [guard.name] : []));
 
   return {
+    files: [...files],
     data: [...unique.values()],
     errors: [...errors].sort(),
     guards: found.filter((guard) => guard.file || !named.has(guard.name)),
@@ -202,6 +233,8 @@ function readSteps(
 ): Step[] {
   const steps: Step[] = [];
 
+  const siteOf = (node: ts.Node): Site => ({ file: program.pathOf(node), line: program.lineOf(node) });
+
   const record = (access: Access, node: ts.Node) => {
     steps.push({ type: "data", access: { ...access, file: program.pathOf(node), line: program.lineOf(node) } });
   };
@@ -209,21 +242,21 @@ function readSteps(
   // A client component only calls a server action when the user acts, so a page does not run it.
   const client = followJsx && isClientModule(fn.getSourceFile());
 
-  const follow = (expression: ts.Node, name: () => string) => {
+  const follow = (expression: ts.Node, name: () => string, at: ts.Node = expression) => {
     const declarations = declarationsOf(expression, program);
     const targets = [...new Set(declarations.flatMap((declaration) => functionsOf(declaration, program)))]
       .filter((target) => !client || !hasDirective(target.getSourceFile(), "use server"));
     const throughInterface = targets.length === 0
       && declarations.some((declaration) => ts.isMethodSignature(declaration));
     if (targets.length > 0 || throughInterface) {
-      steps.push({ type: "call", name: name(), targets, throughInterface });
+      steps.push({ type: "call", name: name(), targets, throughInterface, site: siteOf(at) });
     }
   };
 
   const visit = (node: ts.Node) => {
     if (exclude?.includes(node)) return;
     const code = errorCodeOf(node);
-    if (code) steps.push({ type: "error", code });
+    if (code) steps.push({ type: "error", code, site: siteOf(node) });
     if (ts.isIfStatement(node) || ts.isConditionalExpression(node) || ts.isSwitchStatement(node)) {
       steps.push({ type: "branch" });
     }
@@ -237,9 +270,11 @@ function readSteps(
         record(access, node);
       } else if (node.expression.kind !== ts.SyntaxKind.ImportKeyword) {
         const callee = unwrapExpression(node.expression);
-        if (isSessionRead(callee, program)) steps.push({ type: "session", name: calleeName(callee) });
+        if (isSessionRead(callee, program)) {
+          steps.push({ type: "session", name: calleeName(callee), site: siteOf(node) });
+        }
         if (ts.isIdentifier(callee) || ts.isPropertyAccessExpression(callee)) {
-          follow(callee, () => calleeName(callee));
+          follow(callee, () => calleeName(callee), node);
         }
         // A function passed by name (`transaction(createOrder)`) runs as part of this call.
         for (const argument of node.arguments) {

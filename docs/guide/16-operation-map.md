@@ -24,6 +24,7 @@ resolver, and the Prisma model names. It does not use features.
 | `dataAccess.ts`, `filterKeys.ts` | Recognize queries and read their filter keys |
 | `errorCodes.ts` | The status or code a node answers with |
 | `clientCalls.ts`, `callers.ts`, `directives.ts` | Who calls an operation, and from which pages |
+| `areas.ts` | Which group each operation belongs to |
 | `query.ts`, `format.ts` | Lookups and the text of a card |
 | `types.ts` | `OperationMap`, `Operation`, `DataAccess`, `Guard` |
 
@@ -97,6 +98,31 @@ graph is too coarse for this, which showed up on large monorepos:
 
 It is still import-based. A shared provider can widen the list.
 
+## Files and lines
+
+`files` lists every file whose code was walked for the operation, its own file
+included. It follows calls, not imports, so a file that only supplies a constant or
+a type is not in it.
+
+A check or call has a `line` when it is written in the operation's own file. A
+wrapper, router middleware, a layout or a guard decorator is not, so it has none:
+those run before the handler or in an order this reading does not know. For `check
+in handler` the line is the first refusal.
+
+## Areas
+
+`assignAreas()` groups operations by words the code already has: the fixed segments
+of a path, the names of a tRPC router, or the folders around a server action
+(`docs/generated-files.md` lists the rules). Nothing is inferred from file names or
+keywords, and AI is not involved, so the worst case is a plain name such as `other`
+or `actions`, not a wrong claim about what code belongs together.
+
+`mergeKey()` cuts plurals and separators to compare words, and `commonest()` picks a
+spelling that occurs in the code, so the cut form is never shown.
+
+`cache/areaFiles.ts` writes one file per area. Writes made by a shared helper are
+listed in the header, because the lines leave them out.
+
 ## Failure
 
 A handler the checker cannot walk is marked `analysis failed for this handler` and
@@ -105,6 +131,7 @@ warning and the analysis succeeds without `operations`.
 
 ## Testing
 
+`test/operation-areas.test.ts` covers the grouping rules and the area files.
 `test/operations.test.ts` builds small projects per framework and asserts guards,
 filter keys, errors, callers and screens, that the same project gives the same map,
 and what `trace`, `data` and `index.json` return. Fixtures miss what real

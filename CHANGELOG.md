@@ -4,6 +4,19 @@ All notable changes to DevMap are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Areas: every operation belongs to one group taken from its URL, tRPC router or folder
+  (`operations[].area`). `devmap analyze` writes one Markdown file per area to
+  `.devmap/areas/`, one line per operation, and `.devmap/index.json` lists the areas with the
+  models they write
+- `operations[].files`: the files whose code was read for an operation
+- `line` on an operation's checks and calls when they are written in its own file
+
+### Fixed
+
+- Two calls that run the same method through different objects are both listed on the card
+
 ### Planned
 
 - Go, Java, C# and PHP (PSR-4) import resolution, after JS/TS is mature

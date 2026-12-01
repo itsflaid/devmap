@@ -108,11 +108,13 @@ export async function runAnalyze(
     snapshot = await enrichSnapshot(snapshot, projectRoot, options, dependencies);
   }
   await saveSnapshot(projectRoot, snapshot);
-  await writeAgentNavigationFiles(projectRoot, snapshot);
+  const navigation = await writeAgentNavigationFiles(projectRoot, snapshot);
   printSnapshot(snapshot);
 
   output.success("Snapshot saved to .devmap/snapshot.json");
-  output.success("Agent navigation saved to .devmap/index.json and .devmap/features/");
+  output.success(navigation.areaPaths.length > 0
+    ? "Agent navigation saved to .devmap/index.json, .devmap/areas/ and .devmap/features/"
+    : "Agent navigation saved to .devmap/index.json and .devmap/features/");
   if (snapshot.operations?.operations.length) {
     output.note("Ask the operation map: devmap trace <route or file>, devmap data <Model>");
   }

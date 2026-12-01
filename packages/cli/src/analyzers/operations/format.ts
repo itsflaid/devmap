@@ -1,6 +1,6 @@
 import type { FieldInfo } from "../analysis/extractors/types.js";
 import { RAW_SQL } from "./dataAccess.js";
-import type { ModelSummary, ModelUsage, ModelUse } from "./query.js";
+import { usesHelper, type ModelSummary, type ModelUsage, type ModelUse } from "./query.js";
 import type { DataAccess, Operation, OperationMap, SharedHelper } from "./types.js";
 
 /** Compact text for terminals and agents: one fact per line, empty lines left out. */
@@ -105,11 +105,6 @@ function formatHelpers(helpers: SharedHelper[]): string {
       return `  ${helper.name} (${helper.file}), used by ${helper.usedBy}: ${data.join(", ")}`;
     })
   ].join("\n");
-}
-
-function usesHelper(operation: Operation, helper: SharedHelper): boolean {
-  return operation.calls.some((call) => call.name === helper.name && call.file === helper.file)
-    || operation.guards.some((guard) => guard.name === helper.name && guard.file === helper.file);
 }
 
 function accessLine(access: DataAccess, home: string): string {

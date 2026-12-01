@@ -15,6 +15,29 @@ Ada beberapa versi DevMap yang dapat diuji:
 | npm link | CLI global sementara | Menguji command `devmap` dari folder mana pun |
 | CI/runtime | OS dan versi Node berbeda | Verifikasi lintas platform sebelum release |
 
+## Area, `files` dan baris check (2026-12-01)
+
+```bash
+cd packages/cli
+node --import tsx --test test/operation-areas.test.ts test/operations.test.ts
+pnpm test                                          # 618 pass
+pnpm build && node test/mcp-smoke.mjs
+```
+
+Di project nyata, setelah `analyze --fresh`:
+
+1. `.devmap/areas/*.md`: tiap operation muncul tepat sekali; nama area adalah kata yang ada
+   di URL, router atau folder.
+2. `index.json` bagian `operations.areas`: jumlahnya sama dengan jumlah operation.
+3. `operations[].guards[].line` dan `calls[].line`: baris itu di `operations[].file` memang
+   memuat nama yang disebut (`check in handler`: baris penolakan pertama).
+4. Dibanding versi sebelumnya, `operations` sama persis setelah `area`, `files` dan `line`
+   dibuang.
+
+Hasil 12 repo: 5.727 baris check/call, tidak ada yang meleset; satu-satunya beda lama vs baru
+ada di dub (satu panggilan yang dulu tertimpa). Snapshot repo besar membesar 6-13% karena
+`files`.
+
 ## Peta operasi (2026-11-29)
 
 ```bash

@@ -4,17 +4,20 @@ import type { FeatureInfo } from "../analyzers/features/index.js";
 import { declaredModels, summarizeModels } from "../analyzers/operations/query.js";
 import { allFrameworks, languageLabel, type ProjectMap } from "../analyzers/pipeline/index.js";
 import { compareText } from "../utils/compare.js";
+import { writeAreaFiles, type AreaFile } from "./areaFiles.js";
 
 export type AgentNavigationWriteResult = {
   indexPath: string;
   featurePaths: string[];
+  areaPaths: string[];
 };
 
 const INDEX_MODEL_LIMIT = 30;
+const INDEX_AREA_WRITE_LIMIT = 5;
 
 const FEATURE_INSTRUCTIONS = "Read this file first. Pick the relevant feature by keywords, open its feature map, then inspect only source files listed in sourcePriority. Do not read snapshot.json unless index.json and feature maps are insufficient.";
 
-const OPERATION_INSTRUCTIONS = "Read this file first. For work on an endpoint, procedure, page, server action or data model, ask the operation map before opening files: `devmap trace <route, id or file>` and `devmap data <Model>` (MCP: devmap_trace, devmap_data). A card names the file and line of each check, read and write. Its partial and note lines say what was not followed, and \"no check found\" does not mean public. For anything the map does not cover, pick a feature by keywords, open its feature map, then inspect only source files listed in sourcePriority. Do not read snapshot.json unless these are insufficient.";
+const OPERATION_INSTRUCTIONS = "Read this file first. For work on an endpoint, procedure, page, server action or data model, ask the operation map before opening files: operations.areas groups every operation, and each area file lists them one per line; then `devmap trace <route, id or file>` and `devmap data <Model>` (MCP: devmap_trace, devmap_data). A card names the file and line of each check, read and write. Its partial and note lines say what was not followed, and \"no check found\" does not mean public. For anything the map does not cover, pick a feature by keywords, open its feature map, then inspect only source files listed in sourcePriority. Do not read snapshot.json unless these are insufficient.";
 
 type AgentFeatureIndex = {
   id: string;
@@ -50,7 +53,8 @@ export async function writeAgentNavigationFiles(
     featurePaths.push(path);
   }
 
-  const operations = createOperationIndex(snapshot);
+  const areaFiles = await writeAreaFiles(projectRoot, snapshot);
+  const operations = createOperationIndex(snapshot, areaFiles);
   const indexPath = join(devmapDirectory, "index.json");
   await writeJson(indexPath, {
     project: {
@@ -75,14 +79,14 @@ export async function writeAgentNavigationFiles(
     }
   });
 
-  return { indexPath, featurePaths };
+  return { indexPath, featurePaths, areaPaths: areaFiles.map(({ file }) => join(projectRoot, file)) };
 }
 
 /**
  * What the operation map holds and how to ask it. The cards stay in the
  * snapshot: reading them one query at a time costs far less context.
  */
-function createOperationIndex(snapshot: ProjectMap) {
+function createOperationIndex(snapshot: ProjectMap, areaFiles: AreaFile[]) {
   const map = snapshot.operations;
   if (!map || map.operations.length === 0) return undefined;
   const count = (kind: string) => map.operations.filter((operation) => operation.kind === kind).length;
@@ -98,6 +102,7 @@ function createOperationIndex(snapshot: ProjectMap) {
       pages: count("page"),
       actions: count("action")
     },
+    ...(areaFiles.length > 0 ? { areas: areaFiles.map(createAreaEntry) } : {}),
     dataModels: models.slice(0, INDEX_MODEL_LIMIT),
     ...(models.length > INDEX_MODEL_LIMIT ? { moreDataModels: models.length - INDEX_MODEL_LIMIT } : {}),
     ...(map.notes.length > 0 ? { notes: map.notes } : {}),
@@ -107,6 +112,17 @@ function createOperationIndex(snapshot: ProjectMap) {
       data: "devmap data <Model>"
     },
     mcpTools: ["devmap_trace", "devmap_data"]
+  };
+}
+
+function createAreaEntry({ area, file }: AreaFile) {
+  const hidden = area.writes.length - INDEX_AREA_WRITE_LIMIT;
+  return {
+    name: area.name,
+    operations: area.operations.length,
+    ...(area.writes.length > 0 ? { writes: area.writes.slice(0, INDEX_AREA_WRITE_LIMIT) } : {}),
+    ...(hidden > 0 ? { moreWrites: hidden } : {}),
+    file
   };
 }
 

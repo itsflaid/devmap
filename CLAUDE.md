@@ -30,7 +30,7 @@ devmap/
 │   │   ├── mcp/           ← MCP server: tools, resources, prompts, snapshot provider, refresher + lock
 │   │   ├── onboarding/    ← Onboarding model and builder
 │   │   └── utils/         ← Config, errors, output, prompts, markdown renderer
-│   ├── test/              ← 55 test files (`*.test.ts`, auto-discovered by `run-tests.ts`) + `mcp-smoke.mjs`, `package-e2e.mjs`
+│   ├── test/              ← 56 test files (`*.test.ts`, auto-discovered by `run-tests.ts`) + `mcp-smoke.mjs`, `package-e2e.mjs`
 │   └── package.json
 ├── apps/web/              ← Astro marketing site (unrelated to CLI)
 ├── docs/                  ← Public documentation
@@ -75,7 +75,7 @@ Everything else (files, graph, routes, features, flows, critical files) is 100% 
 | Feature similarity | `src/analyzers/features/featureSimilarity.ts` | Weighted Jaccard/trigram scoring (threshold 0.35) |
 | Domain inference | `src/analyzers/inference/domainInference.ts` | AI call — structured metadata only |
 | Snapshot enrichment | `src/ai/snapshotEnrichment.ts` | AI call — file purposes + feature terms |
-| Agent navigation | `src/cache/agentNavigation.ts` | `writeAgentNavigationFiles()` — index.json (with an `operations` section that points to `trace`/`data`; cards stay in the snapshot) + features/*.json |
+| Agent navigation | `src/cache/agentNavigation.ts` | `writeAgentNavigationFiles()` — index.json (with an `operations` section that lists areas and points to `trace`/`data`; cards stay in the snapshot) + areas/*.md (`cache/areaFiles.ts`) + features/*.json |
 | MCP server | `src/mcp/server.ts` | `createDevmapServer()` — tools (`devmap_overview/trace/data/map/flow/routes/impact/find/analyze`, `devmap_explain` only with `--allow-ai`), resources, prompts |
 | MCP queries | `src/mcp/queries.ts` | Pure read-only queries over a `ProjectMap` (overview, routes, impact, find) |
 | MCP snapshot provider | `src/mcp/snapshotProvider.ts` | mtime-cached snapshot, TTL-cached staleness, opt-in auto-refresh |
@@ -98,8 +98,8 @@ dependencies, fileGraph(imports), ai?, fileIndex, operations?
 
 ```
 operations: id, kind(endpoint|procedure|page|action), method?, path, file, line?, wrappers,
-            guards, calls, data(model, operation, access, filter?, via?), errors,
-            callers, screens, uses?, gaps
+            area?, files?, guards(line?), calls(line?), data(model, operation, access,
+            filter?, via?), errors, callers, screens, uses?, gaps
 shared:     helpers used by most operations, listed once
 notes:      project-wide checks that are not followed (middleware, hooks, global guards)
 ```
@@ -144,7 +144,7 @@ Order for a non-relative specifier: `#subpath` (package.json `imports`) → tsco
 
 ## Testing
 
-55 test files in `packages/cli/test/`. Key covered areas:
+56 test files in `packages/cli/test/`. Key covered areas:
 - Analyzers, AI clients, agent navigation, entity extractors (Prisma, Drizzle, SQL, route hints; `capability-grounding` covers resource naming, read-only stats/report endpoints and the Payments signal)
 - Dependency graph: aliases, workspace packages, `#imports`, Nuxt auto-imports/aliases, entry points (`graph-resolution`, `dependency-graph-alias`, `js-ts-ecosystem`, `js-ts-frameworks`)
 - Feature similarity/merge, frontend features, framework routes (`framework-routes`; Remix/React Router/TanStack/Expo/Hono and bundler aliases in `js-ts-frameworks`; client-side routers, Hono factories, Next normalization and critical-file ranking in `js-ts-gaps`; SolidStart, Qwik City, Angular, Elysia, Koa, AdonisJS and constant-resolved paths in `js-ts-more-frameworks`), detector fixes
@@ -153,7 +153,7 @@ Order for a non-relative specifier: `#subpath` (package.json `imports`) → tsco
 - Commands (init, analyze, map, flow, explain, onboarding, config, doctor); `analyze-lock` covers `devmap analyze` holding `.devmap/analyze.lock`
 - MCP server (`core-api`, `mcp-server`, `mcp-freshness`, `mcp-explain`): tools, resources, prompts, stale/missing snapshots, auto-refresh and lock, offline-never-touches-AI, stdio process with a clean protocol stream. `test/mcp-smoke.mjs` runs the compiled `dist/` as a server (CI and publish workflow)
 - Utils (markdown terminal, JSON output, prompts, errors)
-- Operation map and `trace`/`data` (`operations`): guards, filters, callers and screens across Next.js, Express, tRPC, NestJS and SvelteKit
+- Operation map and `trace`/`data` (`operations`): guards, filters, callers and screens across Next.js, Express, tRPC, NestJS and SvelteKit; area rules and area files (`operation-areas`)
 
 **No dedicated unit tests**: capability detector (exercised through feature/onboarding tests), cache layer internals. Domain inference is covered by `analyze-ai`; the pipeline orchestrator, service detector, filter engine, dependency graph builder and entry point detector are covered by `analyzers`, `graph-resolution` and `js-ts-ecosystem`.
 
@@ -215,6 +215,7 @@ MCP server (after `pnpm build:cli`): `node packages/cli/test/mcp-smoke.mjs`.
 ## Engineering Notes
 
 - The operation map parses only `isArchitectureSource` files into an in-memory TypeScript program that resolves imports like the dependency graph; each function body is read once and cached. A handler that fails is marked partial, and a failed map is a warning, never a failed analysis
+- Areas (`operations/areas.ts`) come only from URL words, tRPC router names and action folders; names keep the code's spelling (`mergeKey` is for comparing only). `area`, `files` and `line` are absent in older snapshots
 - A card must prefer silence over a wrong claim: what is not followed goes in `gaps`. "no check found" does not mean public
 - `screens` come from calls the browser makes (`callers.ts`): named imports point at the declaring file so barrels do not spread, the walk ends at `"use server"`/`server-only` modules, and a page counts only through browser code or when the call is in its own file
 - All commands take a Dependencies object for testability

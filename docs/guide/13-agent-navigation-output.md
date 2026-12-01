@@ -4,8 +4,9 @@
 
 Everything in chapters 1–12 builds a `ProjectMap` in memory. This chapter
 is where that data actually becomes the files an AI coding agent reads:
-`.devmap/index.json` and `.devmap/features/*.json`. The operation cards (ch. 16)
-are not written as files; `index.json` says how to ask for them. If `docs/generated-files.md`
+`.devmap/index.json`, `.devmap/areas/*.md` and `.devmap/features/*.json`. The
+operation cards (ch. 16) are not written as files; `index.json` says how to ask for
+them, and the area files list them one per line. If `docs/generated-files.md`
 tells you *what* these files contain, this chapter explains *how* they're
 built and — more importantly — *why* the ranking inside them works the way
 it does. This is arguably the actual product: everything upstream exists to
@@ -15,7 +16,10 @@ produce good input to this file.
 
 `createOperationIndex()` adds counts per kind, up to 30 data models (the most used
 first), the project `notes`, and the `trace`/`data` commands and MCP tool names.
-It is left out when no operation was found, and the instructions then fall back to
+Each area adds its name, operation count, up to 5 written models and the path of
+its file (`writeAreaFiles()` in `cache/areaFiles.ts`). Old `.md` files in
+`.devmap/areas/` are removed first, so a renamed area leaves nothing behind.
+The section is left out when no operation was found, and the instructions then fall back to
 feature maps only.
 
 The cards stay in the snapshot on purpose. A project with 400 operations carries

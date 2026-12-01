@@ -2,6 +2,7 @@ import type { ScannedFile } from "../analysis/index.js";
 import type { RouteInfo } from "../detectors/index.js";
 import { isArchitectureSource, type FileGraph, type ImportResolver } from "../graph/index.js";
 import { compareText } from "../../utils/compare.js";
+import { assignAreas } from "./areas.js";
 import { linkCallers } from "./callers.js";
 import { collectDataModels } from "./dataAccess.js";
 import { exportedMethods, resolveEndpoint } from "./endpoints.js";
@@ -11,7 +12,9 @@ import { resolvePage } from "./pages.js";
 import { isProcedureRoute, resolveProcedure } from "./procedures.js";
 import { findServerActions } from "./serverActions.js";
 import { createSourceProgram } from "./sourceProgram.js";
-import type { DataAccess, Guard, Operation, OperationKind, OperationMap, SharedHelper } from "./types.js";
+import type {
+  DataAccess, Guard, Operation, OperationKind, OperationMap, ProjectCall, SharedHelper
+} from "./types.js";
 
 export type { DataAccess, Guard, Operation, OperationKind, OperationMap, ProjectCall, SharedHelper } from "./types.js";
 
@@ -109,6 +112,7 @@ export function buildOperationMap(input: OperationInput): OperationMap {
   }
 
   const shared = foldSharedHelpers(operations);
+  assignAreas(operations);
   return { operations, shared, notes: projectNotes(files) };
 }
 
@@ -128,18 +132,20 @@ function describe(draft: Draft, collect: FactCollector): Operation {
     errors: [],
     callers: [],
     screens: [],
+    files: [resolved.file],
     gaps: [...resolved.gaps]
   };
 
   try {
-    const facts = collect(resolved.entries, { followJsx: kind === "page" });
+    const facts = collect(resolved.entries, { followJsx: kind === "page", home: resolved.file });
     // What wraps the handler runs first, so it is listed first.
     const outer = (guard: Guard) => Number(!resolved.wrappers.includes(guard.name));
     operation.guards = facts.guards.sort((left, right) => outer(left) - outer(right));
     for (const declared of resolved.guards ?? []) {
       if (!operation.guards.some((guard) => guard.name === declared.name)) operation.guards.push(declared);
     }
-    operation.calls = [...new Map(facts.calls.map(({ name, file }) => [`${name} ${file}`, { name, file }])).values()];
+    operation.calls = uniqueCalls(facts.calls);
+    operation.files = [...new Set([operation.file, ...facts.files])].sort(compareText);
     operation.data = facts.data;
     operation.errors = facts.errors;
     operation.gaps = [...new Set([...operation.gaps, ...facts.gaps])];
@@ -148,6 +154,18 @@ function describe(draft: Draft, collect: FactCollector): Operation {
     operation.gaps.push("analysis failed for this handler");
   }
   return operation;
+}
+
+/** One entry per name and file: two same-named functions of a file read as one. */
+function uniqueCalls(calls: ProjectCall[]): ProjectCall[] {
+  const unique = new Map<string, ProjectCall>();
+  for (const { name, file, line } of calls) {
+    const key = `${name} ${file}`;
+    const known = unique.get(key);
+    if (!known) unique.set(key, { name, file, ...(line === undefined ? {} : { line }) });
+    else if (line !== undefined && (known.line === undefined || line < known.line)) known.line = line;
+  }
+  return [...unique.values()];
 }
 
 function sortDrafts(drafts: Draft[]): Draft[] {

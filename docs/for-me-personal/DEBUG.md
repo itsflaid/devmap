@@ -1,6 +1,6 @@
 # Catatan Debugging DevMap
 
-Terakhir diperbarui: 2026-11-29
+Terakhir diperbarui: 2026-12-01
 
 Dokumen ini menyimpan masalah teknis yang pernah ditemukan selama development
 DevMap. Tujuannya supaya penyebab, solusi, dan cara verifikasinya tidak perlu
@@ -1792,3 +1792,24 @@ Note Nest hanya untuk file yang mengimpor `@nestjs/common` atau `@nestjs/core`. 
 ### Pelajaran
 
 Jalankan analyzer di repo sendiri: kode analyzer penuh dengan nama yang dicarinya.
+
+## Panggilan hilang dari kartu kalau dua objek berbagi method (2026-12-01)
+
+### Gejala
+
+Kartu `getIntegrationInstallUrl` di dub tidak menyebut `slackOAuthProvider.generateAuthUrl`,
+padahal handler memanggilnya.
+
+### Akar masalah
+
+`facts.ts` menyimpan panggilan dengan kunci deklarasi tujuan. Dua objek dari class yang sama
+memakai method yang sama, jadi panggilan kedua menimpa nama panggilan pertama.
+
+### Solusi
+
+Kunci panggilan memuat nama panggilannya juga. Test di `test/operations.test.ts`.
+
+### Pelajaran
+
+Membandingkan peta lama dan baru di repo besar memunculkan perilaku yang tidak terlihat dari
+fixture.

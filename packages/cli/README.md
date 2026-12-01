@@ -198,6 +198,7 @@ setup and tool inputs.
 DevMap generates:
 
 - `.devmap/index.json` for lightweight AI-agent navigation
+- `.devmap/areas/*.md` with one line per operation, grouped by URL, router or folder
 - `.devmap/features/*.json` for focused feature maps and source priority
 - `.devmap/snapshot.json` for the full structured project analysis archive,
   including the operation map

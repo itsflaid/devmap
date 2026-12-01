@@ -138,8 +138,8 @@ existing fields rather than inferring new ones.
 
 ### `13-agent-navigation-output.md`
 Covers `cache/agentNavigation.ts` — what actually gets written to
-`.devmap/index.json` and `.devmap/features/*.json`, the files DevMap
-tells AI coding agents to read first. Explains the `selectIndexCriticalFiles`
+`.devmap/index.json`, `.devmap/areas/*.md` and `.devmap/features/*.json`, the
+files DevMap tells AI coding agents to read first. Explains the `selectIndexCriticalFiles`
 scoring formula (entry-point rank, CLI-command bonus, BFS distance-to-
 entry decay, flow/feature ownership weight) and flags a same-named-field
 collision between two related-but-distinct concepts worth not confusing.

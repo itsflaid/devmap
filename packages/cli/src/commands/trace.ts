@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { buildTraceDiagram } from "../analyzers/operations/diagram.js";
 import { formatModels, formatModelUsage, formatOperations } from "../analyzers/operations/format.js";
 import {
   declaredModels,
@@ -26,6 +27,8 @@ export type TraceOptions = {
   projectRoot?: string;
   /** Cards shown for a target, or ids shown without one. */
   limit?: number;
+  /** Also draw each card as a sequence diagram. */
+  diagram?: boolean;
   /** A snapshot the caller already loaded. */
   loaded?: LoadedSnapshot;
 };
@@ -39,6 +42,8 @@ export type TraceResult = {
   operations: Operation[];
   shared: SharedHelper[];
   notes: string[];
+  /** Mermaid sequence diagrams, one per card shown; only with `diagram`. */
+  diagrams?: string[];
   text: string;
   snapshot: { generatedAt: string; stale: boolean };
 };
@@ -126,10 +131,14 @@ export async function runTrace(target: string | undefined, options: TraceOptions
 
   const shown = matches.slice(0, options.limit ?? DEFAULT_TRACE_LIMIT);
   const rest = matches.slice(shown.length).map((operation) => operation.id);
-  const text = rest.length > 0
+  const diagrams = options.diagram ? shown.map(buildTraceDiagram) : undefined;
+  const cards = rest.length > 0
     ? `${formatOperations(map, shown)}\n\n${rest.length} more match: ${rest.slice(0, 30).join(", ")}${
       rest.length > 30 ? ", …" : ""}`
     : formatOperations(map, shown);
+  const text = diagrams
+    ? `${cards}\n\n${diagrams.map((diagram) => `\`\`\`mermaid\n${diagram}\n\`\`\``).join("\n\n")}`
+    : cards;
   return {
     status: "ok",
     target: query,
@@ -138,6 +147,7 @@ export async function runTrace(target: string | undefined, options: TraceOptions
     operations: shown,
     shared: map.shared,
     notes: map.notes,
+    ...(diagrams ? { diagrams } : {}),
     text,
     snapshot: meta
   };

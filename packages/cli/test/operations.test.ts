@@ -8,6 +8,7 @@ import type { DataAccess, Operation, OperationMap } from "../src/analyzers/opera
 import { findOperations } from "../src/analyzers/operations/query.js";
 import { createProjectMap, type ProjectMap } from "../src/analyzers/pipeline/projectMap.js";
 import { writeAgentNavigationFiles } from "../src/cache/agentNavigation.js";
+import { runMap } from "../src/commands/map.js";
 import { runData, runTrace } from "../src/commands/trace.js";
 import { DevmapError } from "../src/utils/errors.js";
 
@@ -729,4 +730,57 @@ test("client paths match the route with the most literal segments", () => {
   assert.equal(matchRoute(["api", "docs"], "/api/docs/[[...slug]]"), 2);
   assert.equal(matchRoute(["api", "*"], "/api/users"), undefined);
   assert.equal(matchRoute(["api", "users"], "/api/users/:id"), undefined);
+});
+
+test("map shows areas, one area, and the operations behind a file", async () => {
+  await withMap(nextApp, async (map) => {
+    const loaded = { snapshot: map, stale: false };
+    const options = { loaded, write: false };
+
+    const overview = await runMap(undefined, options);
+    assert.equal(overview.mode, "project");
+    assert.match(overview.markdown, /## Areas \(\d+, \d+ operations\)/);
+    assert.match(overview.markdown, /^ *posts +\d+ +Post +\d+$/m);
+    assert.match(overview.markdown, /no check found/);
+    assert.match(overview.mermaid, /\["posts"\] --> n\d+\["Post"\]/);
+
+    assert.equal((await runMap("post", options)).target, "posts");
+    const area = await runMap("Posts", options);
+    assert.equal(area.mode, "area");
+    assert.equal(area.target, "posts");
+    assert.match(area.markdown, /^- GET \/api\/posts\/\[id\] \| /m);
+    assert.match(area.markdown, /src\/lib\/guard\.ts \(1 of \d+\)|## Files most of its operations go through/);
+    assert.doesNotMatch(area.markdown, /^# posts:/m);
+
+    const file = await runMap("src/lib/guard.ts", options);
+    assert.equal(file.mode, "file");
+    assert.match(file.markdown, /## Operations that read this file \(\d+\)/);
+    assert.match(file.markdown, /GET \/api\/posts\/\[id\] \(posts\)/);
+
+    await assert.rejects(runMap("nothing-here", options), (error: unknown) =>
+      error instanceof DevmapError && /Areas: /.test(error.hint ?? ""));
+  });
+});
+
+test("trace --diagram draws the order the code gives and says where it is not known", async () => {
+  await withMap(nextApp, async (map) => {
+    const loaded = { snapshot: map, stale: false };
+    const traced = await runTrace("GET /api/posts/[id]", { loaded, diagram: true });
+    const [diagram] = traced.diagrams!;
+    assert.match(diagram, /^sequenceDiagram/);
+    const order = ["check requireUser -> 401 (line 5)", "read Post.findFirst [id, authorId] (line 7)", "can answer 401, 404"];
+    const at = order.map((step) => diagram.indexOf(step));
+    assert.ok(at.every((index) => index >= 0), diagram);
+    assert.deepEqual([...at].sort((left, right) => left - right), at);
+    assert.match(traced.text, /```mermaid\nsequenceDiagram/);
+
+    const plain = await runTrace("GET /api/posts/[id]", { loaded });
+    assert.equal(plain.diagrams, undefined);
+    assert.doesNotMatch(plain.text, /sequenceDiagram/);
+
+    // A page checks in its layout, so that step has no line and is listed apart.
+    const page = await runTrace("PAGE /posts", { loaded, diagram: true });
+    assert.match(page.diagrams![0], /order not known/);
+    assert.doesNotMatch(page.diagrams![0], /[;#]/);
+  });
 });

@@ -196,14 +196,15 @@ export function createDevmapServer(options: DevmapServerOptions): DevmapServer {
         target: z.string().optional().describe(
           "e.g. \"POST /api/users\", \"/api/users/:id\", \"post.create\", an action name, or a file path."
         ),
-        limit: z.number().int().min(1).max(200).optional().describe("Max cards for a target (default 5), or ids when listing (default 150).")
+        limit: z.number().int().min(1).max(200).optional().describe("Max cards for a target (default 5), or ids when listing (default 150)."),
+        diagram: z.boolean().optional().describe("Also return each card as a Mermaid sequence diagram (order is drawn only where the code gives it).")
       },
       annotations: readOnly
     },
-    async ({ target, limit }) => {
+    async ({ target, limit, diagram }) => {
       try {
         const loaded = await provider.get();
-        const result = await withJsonOutput(() => runTrace(target, { projectRoot, limit, loaded }));
+        const result = await withJsonOutput(() => runTrace(target, { projectRoot, limit, diagram, loaded }));
         return textResult(result.text, loaded);
       } catch (error) {
         return fail(error);

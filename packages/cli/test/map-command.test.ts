@@ -83,7 +83,7 @@ test("map rejects an unknown target with a helpful hint", async () => {
       () => mapCommand("nonexistent-thing", { projectRoot }),
       (error: unknown) => {
         assert.ok(error instanceof Error);
-        assert.match(error.message, /isn't a known file or feature/);
+        assert.match(error.message, /isn't a known area, feature or file/);
         return true;
       }
     );
@@ -124,17 +124,16 @@ test("map <feature> name match is case-insensitive", async () => {
   }
 });
 
-test("map with no target produces a curated, feature-clustered project view", async () => {
+test("map with no target lists the areas of the project", async () => {
   const projectRoot = await projectFromFixture(expressFixture);
 
   try {
     const logs = stripAnsi(await captureOutput(() => mapCommand(undefined, { projectRoot })));
 
-    assert.match(logs, /Features/);
-    assert.match(logs, /Payment Management/);
+    assert.match(logs, /Areas \(\d+, \d+ operations\)/);
+    assert.match(logs, /^ *other +1 +- +1$/m);
     assert.match(logs, /Entry points/);
     assert.match(logs, /src\/server\.ts/);
-    assert.match(logs, /Coverage/);
     assert.match(logs, /Wrote \.devmap\/maps\/project\.md/);
   } finally {
     await rm(projectRoot, { recursive: true, force: true });

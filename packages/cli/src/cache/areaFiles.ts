@@ -1,6 +1,6 @@
 import { lstat, mkdir, readdir, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Operation } from "../analyzers/operations/index.js";
+import { answersRequests, lacksCheck, type Operation } from "../analyzers/operations/index.js";
 import { declaredModels, modelsOf, summarizeAreas, type AreaSummary } from "../analyzers/operations/query.js";
 import type { ProjectMap } from "../analyzers/pipeline/index.js";
 
@@ -45,7 +45,7 @@ export function renderArea(area: AreaSummary, declared: string[], hasNotes: bool
   lines.push("", ...area.operations.map((operation) => operationLine(operation, folder, declared)), "");
 
   lines.push('Details: devmap trace "<first column>" (MCP: devmap_trace).');
-  if (area.operations.some((operation) => operation.guards.length === 0)) {
+  if (area.operations.some(lacksCheck)) {
     lines.push('"no check found" does not mean public.');
   }
   if (area.operations.some((operation) => operation.gaps.length > 0)) {
@@ -65,12 +65,12 @@ function operationLine(operation: Operation, folder: string, declared: string[])
   return [
     `- ${serverAction ? `action ${operation.path}` : operation.id}`,
     operation.line ? `${location}:${operation.line}` : location,
-    checks.length > 0 ? `access ${capped(checks, NAME_LIMIT)}` : "no check found",
+    checks.length > 0 ? `access ${capped(checks, NAME_LIMIT)}` : answersRequests(operation) ? "no check found" : undefined,
     ...(writes.length > 0 ? [`writes ${capped(writes, MODEL_LIMIT)}`] : []),
     ...(reads.length > 0 ? [`reads ${capped(reads, MODEL_LIMIT)}`] : []),
     ...(operation.uses?.length ? [`calls ${capped(operation.uses, NAME_LIMIT)}`] : []),
     ...(operation.gaps.length > 0 ? ["partial"] : [])
-  ].join(" | ");
+  ].filter(Boolean).join(" | ");
 }
 
 function capped(values: string[], limit: number): string {

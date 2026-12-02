@@ -215,7 +215,7 @@ function renderAreaTable(areas: AreaRow[], lang: OnboardingLanguage, total: numb
     ? ["| Area | Operation | Menulis | Tanpa check |", "|------|-----------|---------|-------------|"]
     : ["| Area | Operations | Writes | No check found |", "|------|------------|--------|----------------|"];
   const rows = areas.map((area) =>
-    `| ${area.name} | ${area.operations} | ${area.writes.slice(0, 4).join(", ") || "-"} | ${area.noCheck} |`);
+    `| ${area.name} | ${area.operations} | ${area.writes.slice(0, 4).join(", ") || "-"} | ${area.noCheck ?? "-"} |`);
   const more = total > areas.length ? (lang === "id" ? ` ${total - areas.length} area lain: \`devmap map\`.` : ` ${total - areas.length} more areas: \`devmap map\`.`) : "";
   return [...header, ...rows, "", more.trim(), lang === "id" ? "Buka satu area dengan `devmap map <area>`." : "Open one area with `devmap map <area>`."];
 }

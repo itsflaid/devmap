@@ -10,6 +10,8 @@ export const OTHER_AREA = "other";
 /** Operations whose path has no fixed segment, such as `/` or `/[slug]`. */
 export const ROOT_AREA = "root";
 const ACTIONS_AREA = "actions";
+const COMMANDS_AREA = "commands";
+const EXPORTS_AREA = "exports";
 
 // An area larger than this is split by the next segment, into parts of at least `SPLIT_MINIMUM`.
 const AREA_LIMIT = 25;
@@ -92,6 +94,18 @@ export function areaKeys(operation: Operation): string[] {
   }
   // A server action is named, not addressed.
   if (operation.kind === "action" && !operation.method) return folderKeys(operation.file);
+  // `config model` belongs with `config`; a lone command belongs with the other commands.
+  if (operation.kind === "command") {
+    const words = operation.path.split(" ");
+    return words.length > 1 ? [words[0]] : [COMMANDS_AREA];
+  }
+  if (operation.kind === "export") {
+    const keys = folderKeys(operation.file, "");
+    if (keys[0] !== "") return keys;
+    // `packages/a/src/index.ts` has no folder inside the package, so the package names it.
+    const [root, name] = operation.file.split("/");
+    return [WORKSPACE_ROOTS.has(root) && name ? name : EXPORTS_AREA];
+  }
   return pathKeys(operation.path);
 }
 
@@ -110,7 +124,7 @@ function pathKeys(path: string): string[] {
   return keys;
 }
 
-function folderKeys(file: string): string[] {
+function folderKeys(file: string, fallback = ACTIONS_AREA): string[] {
   let folders = file.split("/").slice(0, -1);
   if (folders.length > 1 && WORKSPACE_ROOTS.has(folders[0])) folders = folders.slice(2);
   const root = folders.reduce((last, folder, index) => SOURCE_ROOTS.has(folder) ? index : last, -1);
@@ -120,5 +134,5 @@ function folderKeys(file: string): string[] {
   if (named.length > 0) return named;
   // `app/(auth)/actions.ts` has only its route group to go by.
   const group = inside.map((folder) => ROUTE_GROUP.exec(folder)?.[1]).find(Boolean);
-  return [group ?? ACTIONS_AREA];
+  return [group ?? fallback];
 }

@@ -100,7 +100,9 @@ function createOperationIndex(snapshot: ProjectMap, areaFiles: AreaFile[]) {
       endpoints: count("endpoint"),
       procedures: count("procedure"),
       pages: count("page"),
-      actions: count("action")
+      actions: count("action"),
+      ...(count("command") > 0 ? { commands: count("command") } : {}),
+      ...(count("export") > 0 ? { exports: count("export") } : {})
     },
     ...(areaFiles.length > 0 ? { areas: areaFiles.map(createAreaEntry) } : {}),
     dataModels: models.slice(0, INDEX_MODEL_LIMIT),

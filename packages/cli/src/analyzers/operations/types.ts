@@ -4,7 +4,8 @@
  * every card also says where reading stopped (`gaps`).
  */
 
-export type OperationKind = "endpoint" | "procedure" | "page" | "action";
+/** `command` is a CLI command; `export` a library function, listed only when nothing else was found. */
+export type OperationKind = "endpoint" | "procedure" | "page" | "action" | "command" | "export";
 
 export type DataAccess = {
   model: string;
@@ -82,4 +83,18 @@ export type OperationMap = {
   shared: SharedHelper[];
   /** Project-wide checks that no single card shows, such as Next middleware. */
   notes: string[];
+  /** What the map leaves out for a CLI or a library, such as which exports are listed. */
+  limits?: string[];
 };
+
+/** A command or an exported function is not asked by a client, so "no check found" says nothing about it. */
+export const answersRequests = (operation: Operation): boolean =>
+  operation.kind !== "command" && operation.kind !== "export";
+
+export const lacksCheck = (operation: Operation): boolean =>
+  answersRequests(operation) && operation.guards.length === 0;
+
+/** How many operations show no check, or undefined when none of them answers requests. */
+export function uncheckedCount(operations: Operation[]): number | undefined {
+  return operations.some(answersRequests) ? operations.filter(lacksCheck).length : undefined;
+}

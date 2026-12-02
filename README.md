@@ -86,7 +86,7 @@ writes a model, with the filter keys of each query.
 
 Cards come from static reading of JavaScript and TypeScript. They name what was
 seen, with a file and line, and say where reading stopped. `no check found` does
-not mean a route is public: global middleware and hooks are only noted. Coverage
+not mean a route is public: global middleware and hooks are only noted. A CLI gets one card per command and a library one per exported function, without that line. Coverage
 and limits are in [docs/commands.md](./docs/commands.md#devmap-trace).
 
 ---

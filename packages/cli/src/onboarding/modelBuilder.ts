@@ -1,5 +1,6 @@
 import { REASON_TAGS } from "../analyzers/pipeline/reasonTags.js";
 import { compareText } from "../utils/compare.js";
+import { answersRequests, uncheckedCount } from "../analyzers/operations/index.js";
 import { declaredModels, modelsOf, summarizeAreas } from "../analyzers/operations/query.js";
 import { languageLabel, type ProjectMap } from "../analyzers/pipeline/index.js";
 import type {
@@ -44,7 +45,7 @@ function buildAreas(snapshot: ProjectMap): AreaRow[] {
     name: area.name,
     operations: area.operations.length,
     writes: area.writes,
-    noCheck: area.operations.filter((operation) => operation.guards.length === 0).length
+    noCheck: uncheckedCount(area.operations)
   }));
 }
 
@@ -71,14 +72,14 @@ function buildTraceFirst(snapshot: ProjectMap): TraceFirstItem[] {
 function buildMapLimits(snapshot: ProjectMap, language: OnboardingLanguage): string[] {
   const map = snapshot.operations;
   if (!map || map.operations.length === 0) return [];
-  const limits = [...map.notes];
+  const limits = [...map.notes, ...(map.limits ?? [])];
   const partial = map.operations.filter((operation) => operation.gaps.length > 0).length;
   if (partial > 0) {
     limits.push(language === "id"
       ? `${partial} operation hanya terbaca sebagian (\`devmap trace\` menyebut bagian yang tidak diikuti).`
       : `${partial} operation${partial === 1 ? " is" : "s are"} only partly followed; \`devmap trace\` says what was left out.`);
   }
-  limits.push(language === "id"
+  if (map.operations.some(answersRequests)) limits.push(language === "id"
     ? "\"no check found\" tidak berarti publik: middleware global hanya dicatat, tidak diikuti."
     : "\"no check found\" does not mean public: global middleware is only noted, not followed.");
   return limits;

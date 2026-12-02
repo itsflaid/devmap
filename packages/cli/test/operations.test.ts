@@ -822,3 +822,121 @@ test("onboarding is built from the map: areas, what to trace first, what the map
     assert.doesNotMatch(buildOnboardingMarkdown(bare), /## Areas|Trace these first/);
   });
 });
+
+const cliApp: Record<string, string> = {
+  "package.json": JSON.stringify({ name: "tool", bin: { tool: "src/index.ts" }, dependencies: { commander: "14.0.0" } }),
+  "src/index.ts": lines(
+    'import { Command } from "commander";',
+    'import { runBuild } from "./build.js";',
+    'import { setKey } from "./keys.js";',
+    "const program = new Command();",
+    "program",
+    '  .command("build")',
+    '  .description("Build it")',
+    '  .argument("[target]", "folder")',
+    '  .option("--fresh", "ignore cache")',
+    '  .option("--json", "json")',
+    '  .option("--depth <n>", "depth")',
+    '  .alias("b")',
+    "  .action((target, options) => runBuild(target, options));",
+    'const config = program.command("config").description("Settings");',
+    "config",
+    '  .command("key")',
+    '  .argument("[value]")',
+    "  .action((value) => setKey(value));",
+    "config",
+    '  .command("model <name>")',
+    "  .action((name) => setKey(name));"
+  ),
+  "src/build.ts": lines("export function runBuild(target: string, options: object) { return [target, options]; }"),
+  "src/keys.ts": lines("export function setKey(value?: string) { return value; }")
+};
+
+test("a CLI lists its commands, named after their parent, and says nothing about checks", async () => {
+  await withMap(cliApp, async (map, operations) => {
+    assert.deepEqual(
+      operations.operations.map((item) => item.id),
+      ["command build", "command config key", "command config model"]
+    );
+    assert.equal(operation(operations, "command build").kind, "command");
+    // A lone top-level command is a singleton area, which the rules fold into `other`.
+    assert.equal(operation(operations, "command build").area, "other");
+    assert.equal(operation(operations, "command config key").area, "config");
+
+    const overview = await runMap(undefined, { loaded: { snapshot: map, stale: false }, write: false });
+    assert.match(overview.markdown, /^ *config +2 +- +-$/m);
+    assert.doesNotMatch(overview.markdown, /does not mean they are public/);
+
+    const trace = await runTrace("command build", { loaded: { snapshot: map, stale: false } });
+    assert.doesNotMatch(JSON.stringify(trace), /no check found/);
+
+    const onboarding = buildOnboardingModel(map, "en");
+    assert.ok(onboarding.areas.every((area) => area.noCheck === undefined));
+    assert.deepEqual(onboarding.mapLimits.filter((limit) => /no check found/.test(limit)), []);
+  });
+});
+
+test("a library lists the functions its published entry exports, and only when nothing else is found", async () => {
+  await withMap({
+    "package.json": JSON.stringify({ name: "lib", main: "src/index.ts" }),
+    "src/index.ts": lines(
+      'export { parse } from "./parse.js";',
+      "export const VERSION = \"1\";",
+      "export function format(value: string) { return value.trim(); }"
+    ),
+    "src/parse.ts": lines("export function parse(text: string) { return text.split(\",\"); }"),
+    "src/internal.ts": lines("export function hidden() { return 1; }")
+  }, (_map, operations) => {
+    assert.deepEqual(operations.operations.map((item) => item.id), ["export format", "export parse"]);
+    assert.equal(operation(operations, "export parse").file, "src/parse.ts");
+  });
+
+  await withMap({ ...nextApp, "package.json": JSON.stringify({ name: "app", main: "src/lib/prisma.ts", dependencies: JSON.parse(nextApp["package.json"]).dependencies }) }, (_map, operations) => {
+    assert.ok(operations.operations.every((item) => item.kind !== "export"));
+  });
+});
+
+test("command names are left out when the parent or the name cannot be told", async () => {
+  await withMap({
+    "package.json": JSON.stringify({ name: "tool", bin: { tool: "src/index.ts" }, dependencies: { commander: "14.0.0" } }),
+    "src/index.ts": lines(
+      'import { Command, program } from "commander";',
+      'const run = (name: string) => name;',
+      'let group = program.command("first");',
+      'group.command("x").action(() => run("x"));',
+      'group = program.command("second");',
+      'const dynamic = program.command(`${process.env.NS}-group`);',
+      'dynamic.command("sub").action(() => run("sub"));',
+      'function register(parent: Command) { parent.command("deploy").action(() => run("deploy")); }',
+      'export const login = new Command().name("login").action(() => run("login"));',
+      'const config = new Command("config");',
+      'config.command("set <key>").action(() => run("set"));',
+      'program.addCommand(config);',
+      'program.command("list, ls").action(() => run("list"));'
+    )
+  }, (_map, operations) => {
+    assert.deepEqual(
+      operations.operations.map((item) => item.id),
+      ["command config set", "command list", "command login"]
+    );
+    assert.match((operations.limits ?? []).join(" "), /addCommand/);
+  });
+});
+
+test("exports of workspace packages are named by package (one-function packages fold into other) and capped", async () => {
+  const many = Array.from({ length: 205 }, (_, index) => `export function f${index}() { return ${index}; }`);
+  await withMap({
+    "package.json": JSON.stringify({ name: "root", private: true, workspaces: ["packages/*"] }),
+    "packages/a/package.json": JSON.stringify({ name: "a", main: "src/index.ts" }),
+    "packages/a/src/index.ts": lines("export function parse() { return 1; }"),
+    "packages/b/package.json": JSON.stringify({ name: "b", main: "src/index.ts" }),
+    "packages/b/src/index.ts": lines("export function parse() { return 2; }"),
+    "packages/c/package.json": JSON.stringify({ name: "c", main: "src/index.ts" }),
+    "packages/c/src/index.ts": lines(...many)
+  }, (_map, operations) => {
+    assert.ok(operations.operations.every((item) => item.kind === "export"));
+    assert.equal(operations.operations.length, 200);
+    assert.deepEqual([...new Set(operations.operations.map((item) => item.area))].sort(), ["c", "other"]);
+    assert.match((operations.limits ?? []).join(" "), /first 200/);
+  });
+});

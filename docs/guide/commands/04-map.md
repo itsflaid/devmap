@@ -3,25 +3,41 @@
 **Source:** `packages/cli/src/commands/map.ts`
 
 The most structurally varied command in the CLI — `devmap map` doesn't
-have one rendering path with options, it has **three genuinely different
-rendering functions** depending on what kind of target was given, all
-built on ch. 9's `buildBoundedTree`/`buildReverseGraph`.
+have one rendering path with options, it has **four genuinely different
+rendering functions** depending on what kind of target was given. The file and
+feature ones are built on ch. 9's `buildBoundedTree`/`buildReverseGraph`; the
+project and area ones (`commands/mapAreas.ts`) read the operation map (ch. 16)
+and make no graph walk.
+
+## Area views
+
+With no target and a snapshot that has areas, `buildAreaOverview()` prints a table
+of areas (operations, written models, operations with no check found), the most
+written models, entry points, the checks that are not followed, and an
+area-to-model Mermaid diagram. `buildAreaMap()` prints the lines of
+`.devmap/areas/<area>.md` (`renderArea()`), the files most of the area's
+operations went through, and an operation-to-model diagram. `--all`, or a
+snapshot without areas, falls back to the older feature-clustered view. A file map
+adds the operations whose `files` list names the file.
 
 ## Target resolution decides everything downstream
 
 ```ts
 function resolveMapTarget(snapshot, target): ResolvedTarget {
   if (!target) return { mode: "project" };
+  const area = findArea(snapshot, target);          // commands/mapAreas.ts
+  if (area) return { mode: "area", value: area.name };
   const feature = snapshot.features.find(f => f.name.toLowerCase() === target.toLowerCase());
   if (feature) return { mode: "feature", value: feature.name };
   const fileTarget = resolveFileTarget(snapshot, target);
   if (fileTarget) return fileTarget;
-  throw new DevmapError(`"${target}" isn't a known file or feature.`, /* lists known features */);
+  throw new DevmapError(`"${target}" isn't a known area, feature or file.`, /* lists the areas */);
 }
 ```
 
-No target → project mode. A case-insensitive exact match against a
-feature name → feature mode. Otherwise, `resolveFileTarget()`
+No target → project mode. A case-insensitive match against an area name, with
+`/` written as `-` or a singular spelling accepted when only one area fits → area
+mode. A match against a feature name → feature mode. Otherwise, `resolveFileTarget()`
 (`utils/targetResolver.ts`) tries to resolve it as a file — supporting
 partial/fuzzy path matches, not just an exact `fileIndex` key. Only if
 none of these resolve does it throw, and the error message includes the

@@ -14,12 +14,14 @@ import {
   type FlowInfo,
   type ProjectMap
 } from "../analyzers/pipeline/index.js";
+import { findOperations } from "../analyzers/operations/query.js";
 import { loadSnapshot, type LoadedSnapshot } from "../cache/snapshot.js";
 import { resolveEffectiveConfig, type DevmapConfig } from "../utils/config.js";
 import { DevmapError } from "../utils/errors.js";
 import { buildMapMarkdown } from "../utils/mapRenderer.js";
 import { output, withJsonOutput } from "../utils/output.js";
 import { slugifyMapName } from "../utils/slug.js";
+import { traceCommand } from "./trace.js";
 
 export type FlowOptions = {
   json?: boolean;
@@ -66,6 +68,11 @@ export async function flowCommand(
   options: FlowOptions = {},
   dependencies: FlowDependencies = {}
 ): Promise<void> {
+  // A route, procedure or action is drawn as a trace diagram: `flow` is its older name.
+  if (target && await namesOperation(target, options)) {
+    await traceCommand(target, { json: options.json, projectRoot: options.projectRoot, diagram: true, loaded: options.loaded });
+    return;
+  }
   if (options.json) {
     await withJsonOutput(async () => {
       output.json(await runFlow(target, options, dependencies));
@@ -88,6 +95,19 @@ export async function flowCommand(
   for (const path of result.writtenPaths) {
     output.success(`Wrote ${path.markdown}`);
     output.success(`Wrote ${path.mermaid}`);
+  }
+}
+
+const OPERATION_TARGET = /^\/.|^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|PAGE|action)\s/i;
+
+async function namesOperation(target: string, options: FlowOptions): Promise<boolean> {
+  if (!OPERATION_TARGET.test(target.trim())) return false;
+  try {
+    const { snapshot } = options.loaded ?? await loadSnapshot(resolve(options.projectRoot ?? "."));
+    if (snapshot.flows.some((flow) => flow.name.toLowerCase() === target.trim().toLowerCase())) return false;
+    return snapshot.operations !== undefined && findOperations(snapshot.operations, target.trim()).length > 0;
+  } catch {
+    return false;
   }
 }
 

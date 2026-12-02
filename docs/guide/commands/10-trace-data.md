@@ -38,3 +38,13 @@ ids; `data` shows 40 uses per list. Inside a card, long lists end in `+N more`.
 A snapshot without `operations` (made by an older version) raises a `DevmapError`
 asking for `devmap analyze --fresh`. A stale snapshot is not an error: the result
 carries `snapshot.stale` and the terminal prints a warning.
+
+## `--diagram` and `flow`
+
+`devmap trace <target> --diagram` (MCP: `diagram: true`) adds one Mermaid sequence
+diagram per card, built by `buildTraceDiagram()` in `analyzers/operations/diagram.ts`.
+The order is only drawn where the code gives it: checks, calls and data access written
+in the operation's own file are sorted by line. What happens in other files comes after
+a note that says the order is not known, and branches are not drawn, so a check inside
+an `if` looks like any other. `devmap flow "<route, procedure or action>"` runs the same
+thing; any other `flow` target keeps the older behavior.

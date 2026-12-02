@@ -20,6 +20,19 @@ Terakhir diperbarui: 2026-12-01
   contoh rancangan), supaya tidak muncul potongan aneh seperti `statu`.
 - Fitur, `features/*.json`, blok `AGENTS.md` dan website belum disentuh.
 
+### PR B (cabang `feat/map-command`): perintah dari map
+
+- `devmap map`: tabel area, satu area, file → operation yang membacanya. Target dicari sebagai area,
+  lalu fitur, lalu file. Tanpa operation atau dengan `--all`, tampilan lama dipakai.
+- `devmap trace --diagram` dan MCP `diagram`: diagram urutan Mermaid; urutan hanya digambar untuk
+  yang ditulis di file operation itu sendiri, sisanya setelah catatan "order not known".
+  `devmap flow "<route>"` sama dengan itu.
+- Onboarding dari map (area, "trace ini dulu", "yang tidak terlihat oleh map"); MCP overview memuat
+  area; prompt MCP mulai dari map.
+- `init` mengganti blok `AGENTS.md` miliknya sendiri, hanya antara dua penanda dan hanya setelah y.
+- Belum: ranking file kritis tanpa fitur, `explain` ke operation/area, resource `devmap://area/{id}`,
+  peringatan `doctor`. Semuanya ikut tahap C/D karena fitur masih ada.
+
 ## Update 2026-11-30
 
 ### Rilis 0.10.0 — branch `release/0.10.0`

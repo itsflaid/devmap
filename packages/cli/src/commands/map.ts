@@ -9,6 +9,9 @@ import {
 import type { ProjectMap } from "../analyzers/pipeline/index.js";
 import { loadSnapshot, type LoadedSnapshot } from "../cache/snapshot.js";
 import { DevmapError } from "../utils/errors.js";
+import {
+  areaSummaries, buildAreaMap, buildAreaOverview, findArea, hasAreas, operationsReadingFile, operationsSection
+} from "./mapAreas.js";
 import { slugifyMapName } from "../utils/slug.js";
 import { resolveFileTarget } from "../utils/targetResolver.js";
 import {
@@ -44,7 +47,7 @@ export type MapOptions = {
 
 export type MapResult = {
   status: "ok";
-  mode: "file" | "feature" | "project";
+  mode: "file" | "feature" | "area" | "project";
   target: string;
   markdown: string;
   mermaid: string;
@@ -92,13 +95,17 @@ export async function runMap(
 
   const built = resolved.mode === "file"
     ? buildFileMap(snapshot, resolved.value, options.depth, options.all)
-    : resolved.mode === "feature"
-      ? buildFeatureMap(snapshot, resolved.value, options.depth, options.all)
-      : buildProjectMap(snapshot, options.all);
+    : resolved.mode === "area"
+      ? buildAreaMap(snapshot, findArea(snapshot, resolved.value)!)
+      : resolved.mode === "feature"
+        ? buildFeatureMap(snapshot, resolved.value, options.depth, options.all)
+        : hasAreas(snapshot) && !options.all
+          ? buildAreaOverview(snapshot)
+          : buildProjectMap(snapshot, options.all);
 
   let writtenPaths: MapResult["writtenPaths"];
   if (options.write !== false) {
-    const slug = slugifyMapName(resolved.value);
+    const slug = slugifyMapName(resolved.mode === "area" ? `area-${resolved.value}` : resolved.value);
     const mapsDir = join(projectRoot, ".devmap", "maps");
     await mkdir(mapsDir, { recursive: true });
 
@@ -124,11 +131,17 @@ export async function runMap(
 type ResolvedTarget =
   | { mode: "file"; value: string }
   | { mode: "feature"; value: string }
+  | { mode: "area"; value: string }
   | { mode: "project"; value: "project" };
 
 function resolveMapTarget(snapshot: ProjectMap, target: string | undefined): ResolvedTarget {
   if (!target || target.trim() === "") {
     return { mode: "project", value: "project" };
+  }
+
+  const exactArea = findArea(snapshot, target, false);
+  if (exactArea) {
+    return { mode: "area", value: exactArea.name };
   }
 
   const feature = snapshot.features.find(
@@ -138,15 +151,23 @@ function resolveMapTarget(snapshot: ProjectMap, target: string | undefined): Res
     return { mode: "feature", value: feature.name };
   }
 
+  const area = findArea(snapshot, target);
+  if (area) {
+    return { mode: "area", value: area.name };
+  }
+
   const fileTarget = resolveFileTarget(snapshot, target);
   if (fileTarget) {
     return fileTarget;
   }
 
-  const featureNames = snapshot.features.map((f) => f.name).join(", ") || "(none detected)";
+  const names = areaSummaries(snapshot).map((candidate) => candidate.name);
+  const known = names.length > 0
+    ? `Areas: ${names.slice(0, 30).join(", ")}${names.length > 30 ? ", ..." : ""}.`
+    : `Known features: ${snapshot.features.map((f) => f.name).join(", ") || "(none detected)"}.`;
   throw new DevmapError(
-    `"${target}" isn't a known file or feature.`,
-    `Known features: ${featureNames}. For a file, use its path relative to the project root.`
+    `"${target}" isn't a known area, feature or file.`,
+    `${known} For a file, use its path relative to the project root.`
   );
 }
 
@@ -167,12 +188,14 @@ function buildFileMap(
     ...collectEdgesFromTree(path, usedByTree, "reverse")
   ];
 
+  const reading = operationsReadingFile(snapshot, path);
   return {
     markdown: buildMapMarkdown({
       title: path,
       sections: [
         { heading: "Uses", body: renderTree(usesTree) },
-        { heading: "Used by", body: renderTree(usedByTree) }
+        { heading: "Used by", body: renderTree(usedByTree) },
+        ...(reading.length > 0 ? [operationsSection(reading)] : [])
       ],
       mermaid: renderMermaid(mermaidEdges)
     }),

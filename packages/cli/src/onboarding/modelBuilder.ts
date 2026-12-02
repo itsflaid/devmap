@@ -1,5 +1,6 @@
 import { REASON_TAGS } from "../analyzers/pipeline/reasonTags.js";
 import { compareText } from "../utils/compare.js";
+import { declaredModels, modelsOf, summarizeAreas } from "../analyzers/operations/query.js";
 import { languageLabel, type ProjectMap } from "../analyzers/pipeline/index.js";
 import type {
   OnboardingLanguage,
@@ -7,7 +8,12 @@ import type {
   ConceptualStep,
   FeatureSummary,
   StartHereItem,
+  AreaRow,
+  TraceFirstItem,
 } from "./model.js";
+
+const AREA_LIMIT = 12;
+const TRACE_FIRST_LIMIT = 3;
 
 export function buildOnboardingModel(
   snapshot: ProjectMap,
@@ -21,10 +27,61 @@ export function buildOnboardingModel(
     whatThisIs: buildWhatThisIs(snapshot, language),
     howItWorks: buildHowItWorks(snapshot, language),
     features: buildFeatureSummaries(snapshot, language),
+    areas: buildAreas(snapshot),
+    areaTotal: snapshot.operations ? summarizeAreas(snapshot.operations, declaredModels(snapshot.entityGraph)).length : 0,
+    traceFirst: buildTraceFirst(snapshot),
+    mapLimits: buildMapLimits(snapshot, language),
     startHere: buildStartHere(snapshot, language),
     generatedAt: snapshot.generatedAt,
     isStale: false,
   };
+}
+
+function buildAreas(snapshot: ProjectMap): AreaRow[] {
+  if (!snapshot.operations) return [];
+  const declared = declaredModels(snapshot.entityGraph);
+  return summarizeAreas(snapshot.operations, declared).slice(0, AREA_LIMIT).map((area) => ({
+    name: area.name,
+    operations: area.operations.length,
+    writes: area.writes,
+    noCheck: area.operations.filter((operation) => operation.guards.length === 0).length
+  }));
+}
+
+/** For each of the most written models, the operation that creates it, or else the first that writes it. */
+function buildTraceFirst(snapshot: ProjectMap): TraceFirstItem[] {
+  const operations = snapshot.operations?.operations ?? [];
+  const declared = declaredModels(snapshot.entityGraph);
+  const models = modelsOf(operations.flatMap((operation) => operation.data), "write", declared);
+  const picked: TraceFirstItem[] = [];
+  for (const model of models) {
+    const writers = operations.filter((operation) =>
+      operation.data.some((access) => access.access === "write" && modelsOf([access], "write", declared)[0] === model));
+    const creator = writers.find((operation) =>
+      operation.data.some((access) => access.operation === "create" && modelsOf([access], "write", declared)[0] === model));
+    const chosen = creator ?? writers[0];
+    if (chosen && !picked.some((item) => item.operation === chosen.id)) {
+      picked.push({ operation: chosen.id, model });
+    }
+    if (picked.length >= TRACE_FIRST_LIMIT) break;
+  }
+  return picked;
+}
+
+function buildMapLimits(snapshot: ProjectMap, language: OnboardingLanguage): string[] {
+  const map = snapshot.operations;
+  if (!map || map.operations.length === 0) return [];
+  const limits = [...map.notes];
+  const partial = map.operations.filter((operation) => operation.gaps.length > 0).length;
+  if (partial > 0) {
+    limits.push(language === "id"
+      ? `${partial} operation hanya terbaca sebagian (\`devmap trace\` menyebut bagian yang tidak diikuti).`
+      : `${partial} operation${partial === 1 ? " is" : "s are"} only partly followed; \`devmap trace\` says what was left out.`);
+  }
+  limits.push(language === "id"
+    ? "\"no check found\" tidak berarti publik: middleware global hanya dicatat, tidak diikuti."
+    : "\"no check found\" does not mean public: global middleware is only noted, not followed.");
+  return limits;
 }
 
 // Cross-cutting capabilities and generic pages say little about what a project is for.

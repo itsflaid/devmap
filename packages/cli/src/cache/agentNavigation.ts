@@ -17,7 +17,7 @@ const INDEX_AREA_WRITE_LIMIT = 5;
 
 const FEATURE_INSTRUCTIONS = "Read this file first. Pick the relevant feature by keywords, open its feature map, then inspect only source files listed in sourcePriority. Do not read snapshot.json unless index.json and feature maps are insufficient.";
 
-const OPERATION_INSTRUCTIONS = "Read this file first. For work on an endpoint, procedure, page, server action or data model, ask the operation map before opening files: operations.areas groups every operation, and each area file lists them one per line; then `devmap trace <route, id or file>` and `devmap data <Model>` (MCP: devmap_trace, devmap_data). A card names the file and line of each check, read and write. Its partial and note lines say what was not followed, and \"no check found\" does not mean public. For anything the map does not cover, pick a feature by keywords, open its feature map, then inspect only source files listed in sourcePriority. Do not read snapshot.json unless these are insufficient.";
+const OPERATION_INSTRUCTIONS = "Read this file first. For work on an endpoint, procedure, page, server action or data model, ask the operation map before opening files: operations.areas groups every operation, and each area file lists them one per line (`devmap map <area>` prints the same); then `devmap trace <route, id or file>` (add --diagram for a sequence diagram) and `devmap data <Model>` (MCP: devmap_map, devmap_trace, devmap_data). A card names the file and line of each check, read and write. Its partial and note lines say what was not followed, and \"no check found\" does not mean public. For anything the map does not cover, pick a feature by keywords, open its feature map, then inspect only source files listed in sourcePriority. Do not read snapshot.json unless these are insufficient.";
 
 type AgentFeatureIndex = {
   id: string;
@@ -107,11 +107,14 @@ function createOperationIndex(snapshot: ProjectMap, areaFiles: AreaFile[]) {
     ...(models.length > INDEX_MODEL_LIMIT ? { moreDataModels: models.length - INDEX_MODEL_LIMIT } : {}),
     ...(map.notes.length > 0 ? { notes: map.notes } : {}),
     commands: {
+      map: "devmap map",
+      area: "devmap map <area>",
       list: "devmap trace",
       trace: "devmap trace <route, id or file>",
+      diagram: "devmap trace <route, id or file> --diagram",
       data: "devmap data <Model>"
     },
-    mcpTools: ["devmap_trace", "devmap_data"]
+    mcpTools: ["devmap_map", "devmap_trace", "devmap_data"]
   };
 }
 

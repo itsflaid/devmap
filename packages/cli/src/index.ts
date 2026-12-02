@@ -58,8 +58,8 @@ program
 
 program
   .command("map")
-  .description("Map dependencies: full project, one feature, or one file")
-  .argument("[target]", "feature name or file path — omit for a full project map")
+  .description("Map the project: its areas, one area, one file or one feature")
+  .argument("[target]", "area name, file path or feature name — omit for the areas of the whole project")
   .option("--depth <n>", "override traversal depth for file/feature mode", (value) => Number.parseInt(value, 10))
   .option("--all", "show everything, untruncated — full file-level dump in project mode; uncapped fan-in/fan-out lists in file/feature mode")
   .option("--json", "output machine-readable JSON")
@@ -82,8 +82,13 @@ program
   .description("Show what a route, page or action does: access, data, errors and callers")
   .argument("[target]", "route, procedure, action or file — omit to list operations")
   .option("--limit <n>", "how many cards (or ids) to show", (value) => Number.parseInt(value, 10))
+  .option("--diagram", "also draw each card as a Mermaid sequence diagram")
   .option("--json", "output machine-readable JSON")
-  .action((target, options) => traceCommand(target, { json: options.json, limit: options.limit }));
+  .action((target, options) => traceCommand(target, {
+    json: options.json,
+    limit: options.limit,
+    diagram: options.diagram
+  }));
 
 program
   .command("data")

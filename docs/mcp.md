@@ -176,7 +176,7 @@ that comes from the snapshot includes `snapshot: { generatedAt, stale }`.
 | [`devmap_overview`](#devmap_overview) | Start here: framework, entry points, critical files, features, flows | No |
 | [`devmap_trace`](#devmap_trace) | What one endpoint, procedure, page or action checks, reads, writes and answers | No |
 | [`devmap_data`](#devmap_data) | Which operations read and write a data model | No |
-| [`devmap_map`](#devmap_map) | Dependency map of the project, one feature, or one file | No |
+| [`devmap_map`](#devmap_map) | Map of the project: areas, one area, one file or one feature | No |
 | [`devmap_flow`](#devmap_flow) | Trace a feature or API request end to end | No |
 | [`devmap_routes`](#devmap_routes) | List page and API routes | No |
 | [`devmap_impact`](#devmap_impact) | What is affected if a file changes | No |
@@ -186,8 +186,9 @@ that comes from the snapshot includes `snapshot: { generatedAt, stale }`.
 
 ### `devmap_overview`
 
-No input. Returns `project`, `stats`, `entryPoints`, `criticalFiles`, `features`
-(name, purpose, confidence, entry point, file count), `flows`, `routeCounts`,
+No input. Returns `project`, `stats`, `entryPoints`, `criticalFiles`, `areas`
+(name, operations, written models, operations with no check found; absent without an
+operation map), `features` (name, purpose, confidence, entry point, file count), `flows`, `routeCounts`,
 `database`, `externalServices`, `recommendedPath` and `nextSteps`.
 
 ### `devmap_trace`
@@ -198,6 +199,7 @@ Call this before changing what a route does.
 |---|---|---|
 | `target` | string, optional | An id (`POST /api/users`), a path (`/api/users/:id`), a procedure (`post.create`), an action name or a file. Omit to list operations |
 | `limit` | 1–200, optional | Cards for a target (default 5), or ids when listing (default 150) |
+| `diagram` | boolean, optional | Also return each card as a Mermaid sequence diagram (`diagrams`) |
 
 Returns the same cards as [`devmap trace`](./commands.md#devmap-trace): file and
 line, wrappers, access checks, reads and writes with their filter keys, calls,
@@ -226,11 +228,12 @@ error that asks for `devmap analyze --fresh` (or `devmap_analyze` with
 
 | Input | Type | Notes |
 |---|---|---|
-| `target` | string, optional | A feature name or a project-relative file path. Omit for the whole project |
+| `target` | string, optional | An area name, a feature name or a project-relative file path. Omit for the areas of the whole project |
 | `depth` | 1–6, optional | Traversal depth for file and feature maps |
 | `includeMermaid` | boolean, optional | Also return the Mermaid source (default false) |
 
-Returns `mode` (`project`, `feature` or `file`), `target`, `markdown`, `truncated`.
+Returns `mode` (`project`, `area`, `feature` or `file`), `target`, `markdown`, `truncated`.
+`devmap_overview` also lists the areas.
 
 ### `devmap_flow`
 

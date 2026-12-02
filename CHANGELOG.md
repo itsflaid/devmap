@@ -10,8 +10,25 @@ All notable changes to DevMap are documented in this file.
   (`operations[].area`). `devmap analyze` writes one Markdown file per area to
   `.devmap/areas/`, one line per operation, and `.devmap/index.json` lists the areas with the
   models they write
+- `devmap trace --diagram` (MCP: `diagram`) draws a card as a Mermaid sequence diagram; steps are
+  ordered by line only where the code gives the order
 - `operations[].files`: the files whose code was read for an operation
 - `line` on an operation's checks and calls when they are written in its own file
+
+### Changed
+
+- `devmap map` without a target lists the areas of the project with what each writes and how
+  many operations have no check found, and `devmap map <area>` lists one area. A file map also
+  names the operations that read the file. Projects without operations, and `--all`, keep the
+  feature-clustered view
+- `devmap onboarding` shows areas, "Trace these first" (the operation that creates each of the
+  most written models) and "What the map can't see" instead of the feature table when the
+  project has operations; its JSON gains `areas`, `traceFirst` and `mapLimits`
+- `devmap_overview` lists the areas; `devmap_map` accepts an area name; the MCP instructions and
+  prompts start from the map
+- `devmap init` can replace only its own older block in `AGENTS.md`, after a confirmation; the
+  block now starts from `devmap map`, `trace` and `data`, and `index.json` lists `map` and `diagram`
+- `devmap flow "<route>"` for a route, procedure or action is `devmap trace "<route>" --diagram`
 
 ### Fixed
 

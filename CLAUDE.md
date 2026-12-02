@@ -215,6 +215,7 @@ MCP server (after `pnpm build:cli`): `node packages/cli/test/mcp-smoke.mjs`.
 ## Engineering Notes
 
 - The operation map parses only `isArchitectureSource` files into an in-memory TypeScript program that resolves imports like the dependency graph; each function body is read once and cached. A handler that fails is marked partial, and a failed map is a warning, never a failed analysis
+- `devmap map` (`commands/mapAreas.ts`) resolves a target as area, then feature, then file; the area overview needs `operation.area` and falls back to the feature view without it. `trace --diagram` (`operations/diagram.ts`) orders steps by line only inside the operation's own file. `init` may replace the text between the DevMap block markers in AGENTS.md, only after a confirmation (`ensureAgentsFile(..., replaceOutdated)`)
 - Areas (`operations/areas.ts`) come only from URL words, tRPC router names and action folders; names keep the code's spelling (`mergeKey` is for comparing only). `area`, `files` and `line` are absent in older snapshots
 - A card must prefer silence over a wrong claim: what is not followed goes in `gaps`. "no check found" does not mean public
 - `screens` come from calls the browser makes (`callers.ts`): named imports point at the declaring file so barrels do not spread, the walk ends at `"use server"`/`server-only` modules, and a page counts only through browser code or when the call is in its own file

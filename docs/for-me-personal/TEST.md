@@ -38,6 +38,19 @@ Hasil 12 repo: 5.727 baris check/call, tidak ada yang meleset; satu-satunya beda
 ada di dub (satu panggilan yang dulu tertimpa). Snapshot repo besar membesar 6-13% karena
 `files`.
 
+## `map`, `trace --diagram`, onboarding dan blok AGENTS (2026-12-02)
+
+```bash
+cd packages/cli
+node --import tsx --test test/operations.test.ts test/map-command.test.ts test/init-and-errors.test.ts test/onboarding-command.test.ts
+pnpm test            # 623 pass
+pnpm build && node test/mcp-smoke.mjs
+```
+
+Di project nyata (setelah `analyze --fresh`): `devmap map`, `devmap map <area>` (juga bentuk tunggal),
+`devmap map <file>`, `devmap trace "<route>" --diagram` (urutan baris cocok dengan source),
+`devmap flow "<route>"`, `devmap onboarding`, dan `devmap init` pada `AGENTS.md` berisi blok 0.10.0.
+
 ## Peta operasi (2026-11-29)
 
 ```bash

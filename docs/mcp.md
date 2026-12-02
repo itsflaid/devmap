@@ -187,8 +187,8 @@ that comes from the snapshot includes `snapshot: { generatedAt, stale }`.
 ### `devmap_overview`
 
 No input. Returns `project`, `stats`, `entryPoints`, `criticalFiles`, `areas`
-(name, operations, written models, operations with no check found; absent without an
-operation map), `features` (name, purpose, confidence, entry point, file count), `flows`, `routeCounts`,
+(name, operations, written models, operations with no check found; `noCheck` is absent for an area of commands
+or library functions; the whole field is absent without an operation map), `features` (name, purpose, confidence, entry point, file count), `flows`, `routeCounts`,
 `database`, `externalServices`, `recommendedPath` and `nextSteps`.
 
 ### `devmap_trace`

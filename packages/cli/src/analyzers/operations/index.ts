@@ -6,6 +6,7 @@ import { assignAreas } from "./areas.js";
 import { linkCallers } from "./callers.js";
 import { collectDataModels } from "./dataAccess.js";
 import { exportedMethods, resolveEndpoint } from "./endpoints.js";
+import { findCommands, findExports } from "./fallback.js";
 import { createFactCollector, type FactCollector, type FoundAccess } from "./facts.js";
 import type { Resolved } from "./handlers.js";
 import { resolvePage } from "./pages.js";
@@ -17,6 +18,7 @@ import type {
 } from "./types.js";
 
 export type { DataAccess, Guard, Operation, OperationKind, OperationMap, ProjectCall, SharedHelper } from "./types.js";
+export { answersRequests, lacksCheck, uncheckedCount } from "./types.js";
 
 export type OperationInput = {
   files: ScannedFile[];
@@ -24,6 +26,8 @@ export type OperationInput = {
   graph: FileGraph;
   resolve: ImportResolver;
   prismaModels: string[];
+  /** The files a package publishes as its root; a library's public functions are read from them. */
+  libraryEntries?: string[];
 };
 
 type Draft = {
@@ -87,6 +91,22 @@ export function buildOperationMap(input: OperationInput): OperationMap {
     drafts.push(draft);
   }
 
+  // A CLI lists its commands whatever else the repository holds; a library's exported
+  // functions are listed only when nothing else was found, since any module exports something.
+  const limits: string[] = [];
+  const commands = findCommands(program);
+  for (const command of commands.found) {
+    drafts.push({ kind: "command", path: command.name, resolved: command.resolved });
+  }
+  limits.push(...commands.limits);
+  if (drafts.length === 0) {
+    const exports = findExports(program, input.libraryEntries ?? []);
+    for (const exported of exports.found) {
+      drafts.push({ kind: "export", path: exported.name, resolved: exported.resolved });
+    }
+    limits.push(...exports.limits);
+  }
+
   const built = new Map<Draft, Operation>();
   const ids = new Set<string>();
   for (const draft of sortDrafts(drafts)) {
@@ -113,13 +133,15 @@ export function buildOperationMap(input: OperationInput): OperationMap {
 
   const shared = foldSharedHelpers(operations);
   assignAreas(operations);
-  return { operations, shared, notes: projectNotes(files) };
+  return { operations, shared, notes: projectNotes(files), ...(limits.length > 0 ? { limits } : {}) };
 }
 
 function describe(draft: Draft, collect: FactCollector): Operation {
   const { resolved, kind, method, path } = draft;
   const operation: Operation = {
-    id: kind === "action" && !method ? `action ${path} (${resolved.file})` : `${method ?? (kind === "page" ? "PAGE" : "ANY")} ${path}`,
+    id: kind === "command" || kind === "export"
+      ? `${kind} ${path}`
+      : kind === "action" && !method ? `action ${path} (${resolved.file})` : `${method ?? (kind === "page" ? "PAGE" : "ANY")} ${path}`,
     kind,
     ...(method ? { method } : {}),
     path,

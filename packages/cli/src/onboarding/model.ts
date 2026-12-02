@@ -16,8 +16,8 @@ export interface AreaRow {
   name: string;
   operations: number;
   writes: string[];
-  /** Operations with no access check DevMap could follow. */
-  noCheck: number;
+  /** Operations with no access check DevMap could follow; absent when none of the area answers requests (commands, library functions). */
+  noCheck?: number;
 }
 
 export interface TraceFirstItem {

@@ -1,5 +1,6 @@
 import type { ProjectMap } from "../analyzers/pipeline/index.js";
 import type { RouteInfo } from "../analyzers/detectors/routeDetector.js";
+import { uncheckedCount } from "../analyzers/operations/index.js";
 import { declaredModels, summarizeAreas } from "../analyzers/operations/query.js";
 import { DevmapError } from "../utils/errors.js";
 
@@ -27,7 +28,7 @@ export type OverviewResult = {
   entryPoints: string[];
   criticalFiles: Array<{ path: string; referencedBy: number; reasons: string[] }>;
   /** From the operation map; absent for older snapshots or projects without operations. */
-  areas?: Array<{ name: string; operations: number; writes: string[]; noCheck: number }>;
+  areas?: Array<{ name: string; operations: number; writes: string[]; noCheck?: number }>;
   /** All areas in the map; `areas` lists the largest ones. */
   areaTotal?: number;
   features: Array<{
@@ -64,7 +65,7 @@ export function buildOverview(snapshot: ProjectMap, limit = 10): OverviewResult 
         name: area.name,
         operations: area.operations.length,
         writes: area.writes.slice(0, AREA_WRITE_LIMIT),
-        noCheck: area.operations.filter((operation) => operation.guards.length === 0).length
+        noCheck: uncheckedCount(area.operations)
       }))
     } : {}),
     features: snapshot.features.map((feature) => ({

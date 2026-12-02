@@ -310,6 +310,15 @@ A line is left out when there is nothing to put in it, except `access`.
 | `calls` | Project functions the handler calls itself |
 | `errors` | Status or error codes raised along the way |
 | `used by` | Files that call the operation |
+
+### CLIs and libraries
+
+A project with no endpoint still gets cards:
+
+* `command <name>`: a CLI command written as `x.command("name").action(...)` or `new Command("name").action(...)`; a subcommand is named after its parent (`command config key`). A command whose name or parent cannot be told (a reused variable, a name built at runtime) is left out, and commands added with `addCommand` are listed without the command they were added to
+* `export <name>`: a function exported from the files `package.json` publishes as the package root, followed through re-exports, up to 200. Classes, default exports and subpath exports are not listed. Exports are read only when no other operation was found, since any module exports something
+
+Commands and exports are not called by a client, so their cards have no `access` line, they are not counted under "no check found", and `operations.limits` in the snapshot lists what was left out.
 | `screens` | Pages whose imports reach one of those calls |
 | `uses api` | For a page, the operations its code calls |
 | `partial` | Where reading stopped |
@@ -485,7 +494,7 @@ data `devmap analyze` already produced.
 ```bash
 devmap map                    # the areas: operations, what they write, how many have no check found
 devmap map snippets           # one area: its operations, one line each (singular spelling matches too)
-devmap map authentication     # a feature, when no area has that name
+devmap map authentication     # a feature (an exact feature name wins over a looser area spelling)
 devmap map src/lib/auth.ts    # one file (exact path or unambiguous suffix)
 devmap map auth.ts            # suffix match — resolves if only one file matches
 devmap map --json

@@ -1,7 +1,7 @@
 import type { FieldInfo } from "../analysis/extractors/types.js";
 import { RAW_SQL } from "./dataAccess.js";
 import { usesHelper, type ModelSummary, type ModelUsage, type ModelUse } from "./query.js";
-import type { DataAccess, Operation, OperationMap, SharedHelper } from "./types.js";
+import { answersRequests, type DataAccess, type Operation, type OperationMap, type SharedHelper } from "./types.js";
 
 /** Compact text for terminals and agents: one fact per line, empty lines left out. */
 
@@ -33,7 +33,7 @@ export function formatCard(operation: Operation): string {
 
   add("file", [operation.line ? `${operation.file}:${operation.line}` : operation.file]);
   inline("wrapped", operation.wrappers);
-  add("access", operation.guards.length === 0 ? ["no check found"] : operation.guards.map((guard) => {
+  if (operation.guards.length > 0 || answersRequests(operation)) add("access", operation.guards.length === 0 ? ["no check found"] : operation.guards.map((guard) => {
     const from = guard.file && guard.file !== operation.file ? ` (${guard.file})` : "";
     const answers = guard.errors.length > 0 ? ` -> ${guard.errors.join(", ")}` : "";
     return `${guard.name}${from}${answers}`;

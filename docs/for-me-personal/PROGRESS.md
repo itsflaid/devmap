@@ -33,6 +33,20 @@ Terakhir diperbarui: 2026-12-01
 - Belum: ranking file kritis tanpa fitur, `explain` ke operation/area, resource `devmap://area/{id}`,
   peringatan `doctor`. Semuanya ikut tahap C/D karena fitur masih ada.
 
+### PR C (cabang `feat/operations-fallback`): repo tanpa endpoint
+
+- Dua jenis operation baru: `command` (CLI commander: `.command("x").action(...)`, `new Command("x")`,
+  subcommand dinamai dari induknya) dan `export` (fungsi yang diekspor root package, maks 200).
+- Command selalu didaftar; export hanya kalau tidak ada operation lain (modul apa pun mengekspor sesuatu).
+- Nama command yang tidak pasti (variabel dipakai ulang, nama dari runtime, parameter bukan `program`)
+  dilewati, tidak ditebak. `addCommand` dicatat di `operations.limits`.
+- "no check found" tidak pernah muncul untuk command/export (`answersRequests`, `lacksCheck`,
+  `uncheckedCount`); kolomnya `-`, `noCheck` tidak ada di JSON area.
+- Review independen: 6 temuan (command `new Command` terlewat, nama induk salah, area export di monorepo,
+  export tidak dibatasi, catatan batas, docs) sudah ditangani.
+- Hasil nyata: devmap sendiri 12 command; `got` 30 export di 2 area.
+- Belum: class dan export default/subpath, kandidat PR D bersama penghapusan kode fitur.
+
 ## Update 2026-11-30
 
 ### Rilis 0.10.0 — branch `release/0.10.0`

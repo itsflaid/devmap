@@ -209,10 +209,8 @@ export async function createProjectMap(
       detectedFrameworks
     );
     const framework = project.framework;
-    const entryPoints = detectEntryPoints(
-      graph,
-      manifestEntryPoints(readPackageManifests(files), new Set(files.map((file) => file.path)))
-    );
+    const manifestEntries = manifestEntryPoints(readPackageManifests(files), new Set(files.map((file) => file.path)));
+    const entryPoints = detectEntryPoints(graph, manifestEntries);
     const routes = detectRoutes(files, project.frameworks, graph);
     const database = detectDatabase(files);
     activeSpinner.succeed("Dependencies mapped");
@@ -242,7 +240,8 @@ export async function createProjectMap(
         routes,
         graph,
         resolve: createImportResolver(files, aliasMappings),
-        prismaModels: entityGraph.source === "prisma" ? entityGraph.entityNames : []
+        prismaModels: entityGraph.source === "prisma" ? entityGraph.entityNames : [],
+        libraryEntries: manifestEntries.filter((entry) => entry.kind === "main").map((entry) => entry.path)
       });
       activeSpinner.succeed(`Mapped ${operations.operations.length} operations`);
     } catch (error) {

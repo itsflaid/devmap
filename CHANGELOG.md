@@ -12,6 +12,13 @@ All notable changes to DevMap are documented in this file.
   models they write
 - `devmap trace --diagram` (MCP: `diagram`) draws a card as a Mermaid sequence diagram; steps are
   ordered by line only where the code gives the order
+- Operations for projects with no endpoint: `command` (a CLI command written as
+  `x.command("name").action(...)` or `new Command("name")`, a subcommand named after its parent) and
+  `export` (a function exported from the files a package publishes as its root, up to 200). Commands
+  are listed whatever else the repository holds; exports only when nothing else was found. Neither
+  is called by a client, so they never show "no check found", and `operations.limits` says what is
+  left out (classes, default and subpath exports; commands added with `addCommand`). A command whose
+  name or parent cannot be told is left out, not guessed
 - `operations[].files`: the files whose code was read for an operation
 - `line` on an operation's checks and calls when they are written in its own file
 

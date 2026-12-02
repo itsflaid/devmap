@@ -1,4 +1,4 @@
-import type { Operation } from "../analyzers/operations/index.js";
+import { answersRequests, uncheckedCount, type Operation } from "../analyzers/operations/index.js";
 import { declaredModels, modelsOf, summarizeAreas, type AreaSummary } from "../analyzers/operations/query.js";
 import type { ProjectMap } from "../analyzers/pipeline/index.js";
 import { renderArea } from "../cache/areaFiles.js";
@@ -39,13 +39,12 @@ export function buildAreaOverview(snapshot: ProjectMap): View {
   const areas = areaSummaries(snapshot);
   const declared = declaredModels(snapshot.entityGraph);
   const operations = snapshot.operations?.operations ?? [];
-  const noCheck = (members: Operation[]) => members.filter((operation) => operation.guards.length === 0).length;
 
   const rows = areas.map((area) => [
     area.name,
     String(area.operations.length),
     area.writes.length > 0 ? cap(area.writes, MODELS_PER_AREA) : "-",
-    String(noCheck(area.operations))
+    String(uncheckedCount(area.operations) ?? "-")
   ]);
   const table = renderTable(["area", "operations", "writes", "no check found"], rows);
 
@@ -63,7 +62,10 @@ export function buildAreaOverview(snapshot: ProjectMap): View {
   }
   sections.push({
     heading: "Reading this",
-    body: '"no check found" counts operations with no access check DevMap could follow. It does not mean they are public.\n'
+    body: (operations.some(answersRequests)
+      ? '"no check found" counts operations with no access check DevMap could follow. It does not mean they are public.\n'
+      : "")
+      + `${(snapshot.operations?.limits ?? []).map((limit) => `${limit}\n`).join("")}`
       + 'Open one area with `devmap map <area>`, one operation with `devmap trace "<method and path>"`.'
   });
 

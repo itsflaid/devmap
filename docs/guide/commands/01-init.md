@@ -69,10 +69,13 @@ with a sensible non-interactive path rather than just failing outright:
 
 ## `AGENTS.md`: never silently overwritten
 
-The block tells agents to ask `devmap trace` and `devmap data` first and to use
-`index.json` and the feature maps for what the operation map does not cover. A file
-that already carries the DevMap marker is left as it is, even when the block is from
-an older version.
+The block tells agents to ask `devmap map`, `devmap trace` and `devmap data` first and
+to use `index.json` and the feature maps for what the map does not cover. A block that
+differs from the current one is reported as `outdated`. `init` asks
+`AGENTS.md has an older DevMap block. Replace only that block with the current one? [y/N]`
+and, on a yes, replaces the text from the start marker to the end marker and nothing else
+(`"updated"`). Without a yes, or when the markers are not exactly one pair, the file is
+left as it is. The older `DEVMap` marker has no end marker, so it is never replaced.
 
 ```ts
 const appendToExistingAgents = agentsStatus === "existing" && interactive && prompt

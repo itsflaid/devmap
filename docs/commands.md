@@ -56,7 +56,9 @@ setup: the project files are still created and nothing is written to
 * Create `.devmap/`
 * Add `.devmap/` to `.gitignore`
 * Generate `DEVMAP.md`
-* Handle `AGENTS.md` safely
+* Handle `AGENTS.md` safely: create it, append the DevMap block after a
+  confirmation, or replace only an older DevMap block (between its two
+  markers) after a confirmation. Nothing is changed without a yes
 * Optionally register the MCP server (`--mcp`, or the interactive prompt):
   `opencode.json`, `.mcp.json` or `.cursor/mcp.json`. An existing file is merged,
   never overwritten, and a file that is not plain JSON is left alone
@@ -269,6 +271,7 @@ devmap trace /api/snippets                    # every method of a path
 devmap trace post.create                      # a tRPC procedure
 devmap trace src/app/api/users/route.ts       # operations declared in a file
 devmap trace /api/snippets --limit 10 --json
+devmap trace "POST /api/snippets" --diagram   # also a Mermaid sequence diagram
 ```
 
 A target is matched, in this order, as an id, a path, the file that declares an
@@ -465,14 +468,14 @@ devmap onboarding --json
 
 ## `devmap map`
 
-Generate a dependency map: full project, one feature, or one file.
+Map the project: its areas, one area, one file, or one feature.
 
 ### Purpose
 
-`devmap map` turns `.devmap/snapshot.json`'s already-computed dependency
-graph and feature list into a navigable map. It should help answer:
+`devmap map` turns `.devmap/snapshot.json`'s operation map and dependency
+graph into a navigable map. It should help answer:
 
-> This file/feature — what does it connect to, and how?
+> What is in this project, and where does this area or file fit?
 
 Unlike `devmap onboarding`, this never calls AI — it's a pure traversal of
 data `devmap analyze` already produced.
@@ -480,8 +483,9 @@ data `devmap analyze` already produced.
 ### Usage
 
 ```bash
-devmap map                    # curated, feature-clustered project view
-devmap map authentication     # one feature (match is case-insensitive)
+devmap map                    # the areas: operations, what they write, how many have no check found
+devmap map snippets           # one area: its operations, one line each (singular spelling matches too)
+devmap map authentication     # a feature, when no area has that name
 devmap map src/lib/auth.ts    # one file (exact path or unambiguous suffix)
 devmap map auth.ts            # suffix match — resolves if only one file matches
 devmap map --json
@@ -490,15 +494,21 @@ devmap map --json
 ### Responsibilities
 
 * Read `.devmap/snapshot.json`
-* Resolve the target as a feature name, then an exact file path, then an
-  unambiguous filename suffix, in that order
+* Resolve the target as an area name, then a feature name, then an exact
+  file path, then an unambiguous filename suffix, in that order
 * File mode: show what the file uses (2 hops) and what uses it (1 hop),
   both directions, cycle-safe
 * Feature mode: show internal structure rooted at the feature's entry
   point (restricted to the feature's own files), plus what it depends on
   and is depended on by outside itself
-* Project mode (no target): cluster by feature, show cross-feature
-  dependencies and a file-coverage note — not a raw full-file dump
+* Project mode (no target): a table of areas with their operation counts, the
+  models they write and how many operations have no check found; the most
+  written models; entry points; the project-wide checks that are not followed;
+  and an area-to-model diagram. A project without operations, and `--all`, keep
+  the older feature-clustered view and full file dump
+* Area mode: the area's operations (the lines of `.devmap/areas/<area>.md`),
+  the files most of them go through, and an operation-to-model diagram
+* File mode also lists the operations whose code was read from the file
 * Print a text tree plus a Mermaid diagram in the terminal
 * Write `.devmap/maps/[name].md` and `.devmap/maps/[name].mermaid`
 * Warn when the snapshot is stale
@@ -510,12 +520,15 @@ devmap map --json
 * An ambiguous suffix match is an error with the candidate list, not a guess
 * Project mode stays curated by default; it does not attempt a full
   file-level dump of large projects
+* "no check found" does not mean public: global middleware is only noted
 
 ---
 
 ## `devmap flow`
 
-Trace how a feature or API route works end to end.
+Trace how a feature or API route works end to end. For a route, procedure
+or action, `devmap flow "<operation>"` is the same as
+`devmap trace "<operation>" --diagram`.
 
 ### Purpose
 

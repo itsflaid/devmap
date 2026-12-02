@@ -23,12 +23,12 @@ export function areaSummaries(snapshot: ProjectMap): AreaSummary[] {
 }
 
 /** An area by its name, or by the name with `/` written as `-`, ignoring case. */
-export function findArea(snapshot: ProjectMap, target: string): AreaSummary | undefined {
+export function findArea(snapshot: ProjectMap, target: string, loose = true): AreaSummary | undefined {
   const wanted = target.trim().toLowerCase();
   const areas = areaSummaries(snapshot);
   const same = (name: string) => name.toLowerCase() === wanted || name.toLowerCase().replace(/\//g, "-") === wanted;
   const exact = areas.find((area) => same(area.name));
-  if (exact) return exact;
+  if (exact || !loose) return exact;
   // `collection` for an area the code spells `collections`, when only one fits.
   const stem = (name: string) => name.toLowerCase().replace(/\//g, "-").replace(/(?<=[^s])s$/, "");
   const close = areas.filter((area) => stem(area.name) === stem(wanted));
@@ -78,7 +78,7 @@ export function buildAreaMap(snapshot: ProjectMap, area: AreaSummary): View {
     for (const file of operation.files ?? []) filesByUse.set(file, (filesByUse.get(file) ?? 0) + 1);
   }
   const files = [...filesByUse]
-    .filter(([, count]) => count > 1 || area.operations.length === 1)
+    .filter(([, count]) => count * 2 > area.operations.length || area.operations.length === 1)
     .sort(([left, leftCount], [right, rightCount]) => rightCount - leftCount || compareText(left, right))
     .map(([file, count]) => `${file} (${count} of ${area.operations.length})`);
 

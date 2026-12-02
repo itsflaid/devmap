@@ -263,7 +263,7 @@ you start it with `--allow-ai`).
 | `devmap_overview` | What is this project? Entry points, critical files, features, flows |
 | `devmap_trace` | What does this endpoint, page or action check, read, write and answer? |
 | `devmap_data` | Which operations read and write this model? |
-| `devmap_map` | How is this feature or file wired? |
+| `devmap_map` | What are the areas of this project, what is in one area, what reads this file? |
 | `devmap_flow` | How does this request or feature work end to end? |
 | `devmap_routes` | Which pages and API routes exist? |
 | `devmap_impact` | What breaks if I change this file? |

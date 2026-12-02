@@ -216,6 +216,38 @@ test("AGENTS.md recognizes canonical and legacy DevMap markers", async () => {
   }
 });
 
+test("AGENTS.md replaces only its own outdated DevMap block, and only when confirmed", async () => {
+  const projectRoot = await mkdtemp(join(tmpdir(), "devmap-agents-outdated-test-"));
+  const path = join(projectRoot, "AGENTS.md");
+  const outdated = [
+    "<!-- DevMap Instruction Block -->",
+    "## DevMap Context",
+    "Open `.devmap/features/*.json` first.",
+    "<!-- End DevMap Instruction Block -->"
+  ].join("\n");
+
+  try {
+    await writeFile(path, `# Mine\n\nKeep this.\n\n${outdated}\n\nAnd this.\n`, "utf8");
+    assert.equal(await inspectAgentsFile(projectRoot), "outdated");
+    assert.equal(await ensureAgentsFile(projectRoot, true), "skipped");
+    assert.match(await readFile(path, "utf8"), /features\/\*\.json/);
+
+    assert.equal(await ensureAgentsFile(projectRoot, false, true), "updated");
+    const content = await readFile(path, "utf8");
+    assert.equal(content, `# Mine\n\nKeep this.\n\n${DEVMAP_AGENTS_BLOCK}\n\nAnd this.\n`);
+    assert.equal(await inspectAgentsFile(projectRoot), "integrated");
+    assert.equal(await ensureAgentsFile(projectRoot, true, true), "unchanged");
+
+    // A block with a second start marker cannot be located safely, so it stays.
+    const doubled = `${outdated}\n${outdated}\n`;
+    await writeFile(path, doubled, "utf8");
+    assert.equal(await ensureAgentsFile(projectRoot, true, true), "unchanged");
+    assert.equal(await readFile(path, "utf8"), doubled);
+  } finally {
+    await rm(projectRoot, { recursive: true, force: true });
+  }
+});
+
 test("readConfig returns null for invalid config schemas", async () => {
   const temporaryHome = await mkdtemp(join(tmpdir(), "devmap-config-test-"));
   const originalHome = process.env.HOME;
@@ -637,3 +669,22 @@ function restoreEnvironment(name: "HOME" | "USERPROFILE", value: string | undefi
 
   process.env[name] = value;
 }
+
+test("AGENTS.md with CRLF line endings counts as integrated and keeps its endings when replaced", async () => {
+  const projectRoot = await mkdtemp(join(tmpdir(), "devmap-agents-crlf-test-"));
+  const path = join(projectRoot, "AGENTS.md");
+
+  try {
+    await writeFile(path, `# Mine\r\n\r\n${DEVMAP_AGENTS_BLOCK.replace(/\n/g, "\r\n")}\r\n`, "utf8");
+    assert.equal(await inspectAgentsFile(projectRoot), "integrated");
+
+    const older = DEVMAP_AGENTS_BLOCK.replace("Do not edit files inside `.devmap/`.", "Old line.").replace(/\n/g, "\r\n");
+    await writeFile(path, `# Mine\r\n\r\n${older}\r\n`, "utf8");
+    assert.equal(await inspectAgentsFile(projectRoot), "outdated");
+    assert.equal(await ensureAgentsFile(projectRoot, false, true), "updated");
+    const content = await readFile(path, "utf8");
+    assert.equal(content.replace(/\r\n/g, "").includes("\n"), false);
+  } finally {
+    await rm(projectRoot, { recursive: true, force: true });
+  }
+});

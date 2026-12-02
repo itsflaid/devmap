@@ -117,10 +117,11 @@ devmap trace                  # list operations
 devmap trace <route|file>     # one endpoint, page, procedure or action
 devmap data                   # models with read and write counts
 devmap data <model> --writes
-devmap map                    # full project map
-devmap map <feature-or-file>  # scoped to one feature or file
+devmap map                    # the areas of the project
+devmap map <area-or-file>     # one area, or one file and the operations that read it
+devmap trace <route> --diagram # a card as a sequence diagram
 devmap flow                   # curated top flows
-devmap flow <feature-or-route>
+devmap flow <feature-or-route>  # a route, procedure or action is drawn like trace --diagram
 devmap explain <target>       # file, feature, or function
 devmap onboarding --write
 devmap onboarding --write --language id

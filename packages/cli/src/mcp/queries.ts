@@ -1,5 +1,6 @@
 import type { ProjectMap } from "../analyzers/pipeline/index.js";
 import type { RouteInfo } from "../analyzers/detectors/routeDetector.js";
+import { declaredModels, summarizeAreas } from "../analyzers/operations/query.js";
 import { DevmapError } from "../utils/errors.js";
 
 /**
@@ -17,11 +18,18 @@ export function clampLimit(limit: number | undefined, fallback = DEFAULT_LIMIT):
   return Math.max(1, Math.min(MAX_LIMIT, Math.floor(limit)));
 }
 
+const AREA_LIMIT = 30;
+const AREA_WRITE_LIMIT = 5;
+
 export type OverviewResult = {
   project: ProjectMap["project"];
   stats: ProjectMap["stats"];
   entryPoints: string[];
   criticalFiles: Array<{ path: string; referencedBy: number; reasons: string[] }>;
+  /** From the operation map; absent for older snapshots or projects without operations. */
+  areas?: Array<{ name: string; operations: number; writes: string[]; noCheck: number }>;
+  /** All areas in the map; `areas` lists the largest ones. */
+  areaTotal?: number;
   features: Array<{
     name: string;
     purpose: string;
@@ -38,6 +46,9 @@ export type OverviewResult = {
 };
 
 export function buildOverview(snapshot: ProjectMap, limit = 10): OverviewResult {
+  const areas = snapshot.operations
+    ? summarizeAreas(snapshot.operations, declaredModels(snapshot.entityGraph))
+    : [];
   return {
     project: snapshot.project,
     stats: snapshot.stats,
@@ -47,6 +58,15 @@ export function buildOverview(snapshot: ProjectMap, limit = 10): OverviewResult 
       referencedBy: file.referencedBy,
       reasons: file.reasons
     })),
+    ...(areas.length > 0 ? {
+      areaTotal: areas.length,
+      areas: areas.slice(0, AREA_LIMIT).map((area) => ({
+        name: area.name,
+        operations: area.operations.length,
+        writes: area.writes.slice(0, AREA_WRITE_LIMIT),
+        noCheck: area.operations.filter((operation) => operation.guards.length === 0).length
+      }))
+    } : {}),
     features: snapshot.features.map((feature) => ({
       name: feature.name,
       purpose: feature.purpose,
@@ -69,7 +89,8 @@ export function buildOverview(snapshot: ProjectMap, limit = 10): OverviewResult 
     nextSteps: [
       "devmap_trace with a route, procedure or action to see what it checks, reads and writes",
       "devmap_data with a model name to see every operation that reads or writes it",
-      "devmap_map with a feature name to see its files and dependencies",
+      "devmap_map with no target for the areas, with an area name for its operations, with a file path for what reads it",
+      "devmap_trace with diagram: true to draw a card as a sequence diagram",
       "devmap_flow with a flow name to trace it end to end",
       "devmap_impact with a file path before changing it",
       "devmap_find to locate files, features or routes by keyword"

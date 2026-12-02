@@ -143,6 +143,14 @@ async function runInit(
       ))
       : false;
 
+    const replaceOutdatedAgents = agentsStatus === "outdated"
+      && interactive
+      && prompt
+      ? isAffirmative(await prompt.ask(
+        "AGENTS.md has an older DevMap block. Replace the text between its DevMap markers with the current block (edits inside the markers are lost)? [y/N]: "
+      ))
+      : false;
+
     const mcpClients = await resolveMcpClients(prompt, interactive, dependencies.mcpClients);
 
     await mkdir(resolve(projectRoot, ".devmap"), { recursive: true });
@@ -157,7 +165,7 @@ async function runInit(
 
     const ignored = await ensureDevmapIgnored(projectRoot);
     const devmapFileCreated = await ensureDevmapFile(projectRoot);
-    const agentsResult = await ensureAgentsFile(projectRoot, appendToExistingAgents);
+    const agentsResult = await ensureAgentsFile(projectRoot, appendToExistingAgents, replaceOutdatedAgents);
     const mcpResults: McpConfigResult[] = [];
     for (const client of mcpClients) {
       mcpResults.push(await ensureMcpConfig(projectRoot, client));
@@ -242,6 +250,11 @@ function printAgentsResult(result: AgentsFileResult): void {
 
   if (result === "appended") {
     output.success("Added DevMap instructions to AGENTS.md");
+    return;
+  }
+
+  if (result === "updated") {
+    output.success("Replaced the DevMap block in AGENTS.md with the current one");
     return;
   }
 

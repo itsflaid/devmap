@@ -28,8 +28,8 @@ export const MAX_TEXT_CHARS = 30_000;
 const FEATURE_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 
 const SERVER_INSTRUCTIONS = [
-  "DevMap gives you a precomputed map of this codebase (operations, data access, routes, dependency graph, features).",
-  "Start with devmap_overview. To change a route, page, procedure or server action, call devmap_trace first; to change a data model, call devmap_data. Then open only the files they name.",
+  "DevMap gives you a precomputed map of this codebase: its areas, what each operation does, data access, routes and the dependency graph.",
+  "Start with devmap_overview, then devmap_map to see the areas (devmap_map with an area name lists its operations). To change a route, page, procedure or server action, call devmap_trace first; to change a data model, call devmap_data. Then open only the files they name.",
   "Call devmap_impact before changing a file, and devmap_find to locate code by keyword.",
   "Every result reports snapshot.stale; when it is true the code changed after the last analysis, so results may be outdated: call devmap_analyze to refresh the snapshot, then repeat the query.",
   "Prompts devmap_onboard and devmap_plan_change describe ready-made workflows."
@@ -171,7 +171,7 @@ export function createDevmapServer(options: DevmapServerOptions): DevmapServer {
       title: "Project overview",
       description:
         "Entry point for understanding the project: framework, stats, entry points, most critical files, "
-        + "detected features, flows and route counts. Call this first.",
+        + "areas of the operation map, detected features, flows and route counts. Call this first.",
       annotations: readOnly
     },
     () => respond(async () => {
@@ -240,12 +240,13 @@ export function createDevmapServer(options: DevmapServerOptions): DevmapServer {
   server.registerTool(
     "devmap_map",
     {
-      title: "Dependency map",
+      title: "Project map",
       description:
-        "Dependency map for the whole project (omit target), one feature (feature name) or one file (project-relative path): "
-        + "what it imports, what imports it, and related files. Use it to find where to look before reading code.",
+        "The map of the project (omit target: its areas, what each writes, how many operations have no check found), "
+        + "one area (area name: its operations), one file (project-relative path: what it imports, what imports it and which operations read it) "
+        + "or one feature (feature name). Use it to find where to look before reading code.",
       inputSchema: {
-        target: z.string().optional().describe("Feature name or project-relative file path. Omit for the project-wide map."),
+        target: z.string().optional().describe("Area name, feature name or project-relative file path. Omit for the project-wide map."),
         depth: z.number().int().min(1).max(6).optional().describe("Traversal depth for file/feature maps."),
         includeMermaid: z.boolean().optional().describe("Also return the Mermaid source (default false).")
       },

@@ -42,7 +42,10 @@ export function buildTraceDiagram(operation: Operation): string {
   for (const access of operation.data) {
     const text = `${accessName(access)}${access.filter ? ` [${access.filter.join(", ") || "no where"}]` : ""}`;
     const verb = access.access === "write" ? "write" : "read";
-    if (access.file === home) own.push({ line: access.line, text: `${verb} ${text}`, arrow: "->>", to: "D" });
+    // A query inside a helper runs where the handler calls the helper, not where the helper declares it.
+    const calledAt = access.via ? operation.calls.find((call) => call.name === access.via && call.file === home)?.line : undefined;
+    if (access.file === home && !access.via) own.push({ line: access.line, text: `${verb} ${text}`, arrow: "->>", to: "D" });
+    else if (calledAt !== undefined) own.push({ line: calledAt, text: `${verb} ${text} via ${access.via}`, arrow: "->>", to: "D" });
     else elsewhere.push(`H->>D: ${label(`${verb} ${text} (${access.file}:${access.line})`)}`);
   }
 
@@ -71,6 +74,6 @@ function accessName(access: DataAccess): string {
 
 /** Mermaid ends a message at `;` and reads `#` as an entity. */
 function label(text: string): string {
-  const clean = text.replace(/[\r\n]+/g, " ").replace(/;/g, ",").replace(/#/g, "").replace(/"/g, "'").trim();
+  const clean = text.replace(/[\r\n]+/g, " ").replace(/;/g, ",").replace(/#/g, "＃").replace(/"/g, "'").trim();
   return clean.length > MESSAGE_LIMIT ? `${clean.slice(0, MESSAGE_LIMIT - 1)}…` : clean;
 }

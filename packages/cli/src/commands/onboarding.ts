@@ -3,7 +3,9 @@ import { join, resolve } from "node:path";
 import type { ProjectMap } from "../analyzers/pipeline/index.js";
 import { isSnapshotStale, readSnapshotOrThrow } from "../cache/snapshot.js";
 import { buildOnboardingModel } from "../onboarding/modelBuilder.js";
-import type { OnboardingLanguage, OnboardingModel, ConceptualStep, FeatureSummary, StartHereItem } from "../onboarding/model.js";
+import type {
+  AreaRow, ConceptualStep, FeatureSummary, OnboardingLanguage, OnboardingModel, StartHereItem, TraceFirstItem
+} from "../onboarding/model.js";
 import { DevmapError } from "../utils/errors.js";
 import { output, withJsonOutput } from "../utils/output.js";
 import { createPrompt, type Prompt } from "../utils/prompt.js";
@@ -28,6 +30,9 @@ export type OnboardingGuide = {
   whatThisIs: string;
   howItWorks: ConceptualStep[];
   features: FeatureSummary[];
+  areas: AreaRow[];
+  traceFirst: TraceFirstItem[];
+  mapLimits: string[];
   startHere: StartHereItem[];
   snapshot: {
     generatedAt: string;
@@ -84,6 +89,9 @@ async function runOnboarding(options: OnboardingOptions): Promise<OnboardingGuid
     whatThisIs: model.whatThisIs,
     howItWorks: model.howItWorks,
     features: model.features,
+    areas: model.areas,
+    traceFirst: model.traceFirst,
+    mapLimits: model.mapLimits,
     startHere: model.startHere,
     snapshot: {
       generatedAt: snapshot.generatedAt,
@@ -134,10 +142,22 @@ export function buildOnboardingMarkdown(
   }
   sections.push("");
 
-  if (model.features.length > 0) {
+  if (model.areas.length > 0) {
+    sections.push(lang === "id" ? "## Area" : "## Areas");
+    sections.push("");
+    sections.push(...renderAreaTable(model.areas, lang, model.areaTotal));
+    sections.push("");
+  } else if (model.features.length > 0) {
     sections.push(lang === "id" ? "## Fitur yang ada" : "## What's inside");
     sections.push("");
     sections.push(...renderFeatureTable(model.features, lang));
+    sections.push("");
+  }
+
+  if (model.traceFirst.length > 0) {
+    sections.push(lang === "id" ? "## Trace ini dulu" : "## Trace these first");
+    sections.push("");
+    sections.push(...renderTraceFirst(model.traceFirst));
     sections.push("");
   }
 
@@ -145,6 +165,13 @@ export function buildOnboardingMarkdown(
     sections.push(lang === "id" ? "## Mulai dari sini" : "## Start here");
     sections.push("");
     sections.push(...renderStartHereTable(model.startHere, lang));
+    sections.push("");
+  }
+
+  if (model.mapLimits.length > 0) {
+    sections.push(lang === "id" ? "## Yang tidak terlihat oleh map" : "## What the map can't see");
+    sections.push("");
+    sections.push(...model.mapLimits.map((limit) => `- ${limit}`));
     sections.push("");
   }
 
@@ -181,6 +208,20 @@ function renderFeatureTable(features: FeatureSummary[], lang: OnboardingLanguage
   });
 
   return [...header, ...rows];
+}
+
+function renderAreaTable(areas: AreaRow[], lang: OnboardingLanguage, total: number): string[] {
+  const header = lang === "id"
+    ? ["| Area | Operation | Menulis | Tanpa check |", "|------|-----------|---------|-------------|"]
+    : ["| Area | Operations | Writes | No check found |", "|------|------------|--------|----------------|"];
+  const rows = areas.map((area) =>
+    `| ${area.name} | ${area.operations} | ${area.writes.slice(0, 4).join(", ") || "-"} | ${area.noCheck} |`);
+  const more = total > areas.length ? (lang === "id" ? ` ${total - areas.length} area lain: \`devmap map\`.` : ` ${total - areas.length} more areas: \`devmap map\`.`) : "";
+  return [...header, ...rows, "", more.trim(), lang === "id" ? "Buka satu area dengan `devmap map <area>`." : "Open one area with `devmap map <area>`."];
+}
+
+function renderTraceFirst(items: TraceFirstItem[]): string[] {
+  return items.map((item) => `- \`devmap trace "${item.operation}"\` (${item.model})`);
 }
 
 function renderStartHereTable(items: StartHereItem[], lang: OnboardingLanguage): string[] {
@@ -254,7 +295,7 @@ const GO_DEEPER_ENTRIES: GoDeeperEntry[] = [
   { command: "config", args: "model <model>", en: "set a model override or restore automatic routing", id: "atur override model atau routing otomatis" },
   { command: "init", en: "initialize DevMap configuration", id: "inisialisasi konfigurasi DevMap" },
   { command: "explain", args: "<file>", en: "understand what a specific file does", id: "pahami apa yang dilakukan file tertentu" },
-  { command: "map", en: "see the full dependency graph", id: "lihat graph dependency lengkap" },
+  { command: "map", en: "see the areas of the project, or one area, file or feature", id: "lihat area proyek, atau satu area, file atau feature" },
   { command: "flow", en: "trace a request end-to-end", id: "trace request dari awal sampai akhir" },
 ];
 

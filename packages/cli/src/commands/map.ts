@@ -105,7 +105,7 @@ export async function runMap(
 
   let writtenPaths: MapResult["writtenPaths"];
   if (options.write !== false) {
-    const slug = slugifyMapName(resolved.value);
+    const slug = slugifyMapName(resolved.mode === "area" ? `area-${resolved.value}` : resolved.value);
     const mapsDir = join(projectRoot, ".devmap", "maps");
     await mkdir(mapsDir, { recursive: true });
 
@@ -139,9 +139,9 @@ function resolveMapTarget(snapshot: ProjectMap, target: string | undefined): Res
     return { mode: "project", value: "project" };
   }
 
-  const area = findArea(snapshot, target);
-  if (area) {
-    return { mode: "area", value: area.name };
+  const exactArea = findArea(snapshot, target, false);
+  if (exactArea) {
+    return { mode: "area", value: exactArea.name };
   }
 
   const feature = snapshot.features.find(
@@ -149,6 +149,11 @@ function resolveMapTarget(snapshot: ProjectMap, target: string | undefined): Res
   );
   if (feature) {
     return { mode: "feature", value: feature.name };
+  }
+
+  const area = findArea(snapshot, target);
+  if (area) {
+    return { mode: "area", value: area.name };
   }
 
   const fileTarget = resolveFileTarget(snapshot, target);

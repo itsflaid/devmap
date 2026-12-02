@@ -98,12 +98,13 @@ export async function flowCommand(
   }
 }
 
-const OPERATION_TARGET = /\/|^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|PAGE|action)\s/i;
+const OPERATION_TARGET = /^\/.|^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|PAGE|action)\s/i;
 
 async function namesOperation(target: string, options: FlowOptions): Promise<boolean> {
   if (!OPERATION_TARGET.test(target.trim())) return false;
   try {
     const { snapshot } = options.loaded ?? await loadSnapshot(resolve(options.projectRoot ?? "."));
+    if (snapshot.flows.some((flow) => flow.name.toLowerCase() === target.trim().toLowerCase())) return false;
     return snapshot.operations !== undefined && findOperations(snapshot.operations, target.trim()).length > 0;
   } catch {
     return false;

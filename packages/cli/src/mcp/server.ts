@@ -3,8 +3,6 @@ import { join } from "node:path";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { runExplain, type ExplainDependencies } from "../commands/explain.js";
-import { runFlow } from "../commands/flow.js";
 import { runMap } from "../commands/map.js";
 import { runData, runTrace } from "../commands/trace.js";
 import { DevmapError } from "../utils/errors.js";
@@ -25,7 +23,7 @@ import {
 } from "./snapshotProvider.js";
 
 export const MAX_TEXT_CHARS = 30_000;
-const FEATURE_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+const AREA_ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 
 const SERVER_INSTRUCTIONS = [
   "DevMap gives you a precomputed map of this codebase: its areas, what each operation does, data access, routes and the dependency graph.",
@@ -34,9 +32,6 @@ const SERVER_INSTRUCTIONS = [
   "Every result reports snapshot.stale; when it is true the code changed after the last analysis, so results may be outdated: call devmap_analyze to refresh the snapshot, then repeat the query.",
   "Prompts devmap_onboard and devmap_plan_change describe ready-made workflows."
 ].join(" ");
-
-const EXPLAIN_NOTE =
-  "devmap_explain sends excerpts of the project's source files to the user's configured AI provider, so it only exists when the server was started with --allow-ai.";
 
 const DEFAULT_ANALYZE_TIMEOUT_SECONDS = 120;
 const DEFAULT_HEARTBEAT_MS = 5_000;
@@ -60,8 +55,6 @@ export type DevmapServerOptions = {
   refresher?: Refresher;
   /** Inject the analysis function (tests). */
   analyze?: AnalyzeFn;
-  /** Inject the AI config/client used by devmap_explain (tests). */
-  explainDependencies?: ExplainDependencies;
   /** Interval of progress notifications while devmap_analyze runs. */
   heartbeatMs?: number;
 };
@@ -171,7 +164,7 @@ export function createDevmapServer(options: DevmapServerOptions): DevmapServer {
       title: "Project overview",
       description:
         "Entry point for understanding the project: framework, stats, entry points, most critical files, "
-        + "areas of the operation map, detected features, flows and route counts. Call this first.",
+        + "areas of the operation map, capabilities and route counts. Call this first.",
       annotations: readOnly
     },
     () => respond(async () => {
@@ -268,41 +261,6 @@ export function createDevmapServer(options: DevmapServerOptions): DevmapServer {
   );
 
   server.registerTool(
-    "devmap_flow",
-    {
-      title: "Trace a flow",
-      description:
-        "Trace how a feature or API request works end to end (ordered steps with file paths). "
-        + "Omit target to list the curated top flows; a target that is not curated is looked up among all flows. Static analysis only, no AI.",
-      inputSchema: {
-        target: z.string().optional().describe("Flow name (case-insensitive, partial match allowed)."),
-        all: z.boolean().optional().describe("Include lower-confidence features and non-API routes.")
-      },
-      annotations: readOnly
-    },
-    ({ target, all }) => respond(async () => {
-      const loaded = await provider.get();
-      const result = await withJsonOutput(() => runFlow(
-        target,
-        { projectRoot, all, write: false, narrate: false, loaded },
-        {}
-      ));
-      let truncated = false;
-      const flows = result.flows.slice(0, MAX_FLOWS).map((flow) => {
-        const markdown = truncateText(flow.markdown, 8_000);
-        truncated ||= markdown.truncated;
-        return { name: flow.name, type: flow.type, purpose: flow.purpose, markdown: markdown.text };
-      });
-      return {
-        total: result.flows.length,
-        truncated: truncated || result.flows.length > MAX_FLOWS,
-        flows,
-        snapshot: snapshotMeta(loaded)
-      };
-    })
-  );
-
-  server.registerTool(
     "devmap_routes",
     {
       title: "List routes",
@@ -330,7 +288,7 @@ export function createDevmapServer(options: DevmapServerOptions): DevmapServer {
       title: "Change impact",
       description:
         "What is affected if a file changes: direct and transitive dependents (follow imports up to `depth` hops), "
-        + "affected features, critical dependents, areas likely impacted, and what it imports. "
+        + "affected operations, critical dependents, areas likely impacted, and what it imports. "
         + "Call this before editing a shared file.",
       inputSchema: {
         file: z.string().describe("Project-relative file path (a unique path suffix also works)."),
@@ -353,7 +311,7 @@ export function createDevmapServer(options: DevmapServerOptions): DevmapServer {
     {
       title: "Find code",
       description:
-        "Locate features, files and routes by keyword using DevMap's index (paths, exported symbols, function names, search terms, purposes). "
+        "Locate operations, files and routes by keyword using DevMap's index (paths, exported symbols, function names, search terms, purposes). "
         + "Faster and more precise than grepping the whole repo for a concept.",
       inputSchema: {
         query: z.string().describe("One or more keywords, e.g. \"auth login\" or \"InvoiceService\"."),
@@ -447,49 +405,6 @@ export function createDevmapServer(options: DevmapServerOptions): DevmapServer {
     }
   );
 
-  if (options.allowAi) {
-    server.registerTool(
-      "devmap_explain",
-      {
-        title: "Explain code with AI",
-        description:
-          "Ask the user's configured AI provider to explain what a file, feature or top-level function does, "
-          + "using DevMap's index to pick the relevant code. Prefer devmap_map, devmap_flow and devmap_impact for structure; "
-          + "use this for \"what does this do and why\". "
-          + EXPLAIN_NOTE
-          + " Requires a provider key set with `devmap config key`. Spends the user's AI quota.",
-        inputSchema: {
-          target: z.string().min(1).describe("A project-relative file path, a feature name, or a top-level function name.")
-        },
-        annotations: {
-          readOnlyHint: true,
-          destructiveHint: false,
-          idempotentHint: false,
-          openWorldHint: true
-        }
-      },
-      ({ target }) => respond(async () => {
-        const loaded = await provider.get();
-        const result = await withJsonOutput(() => runExplain(
-          target,
-          { projectRoot, json: true, write: false, loaded },
-          options.explainDependencies ?? {}
-        ));
-        const answer = truncateText(result.answer);
-        return {
-          mode: result.mode,
-          target: result.target,
-          ...(result.resolvedFile ? { resolvedFile: result.resolvedFile } : {}),
-          answer: answer.text,
-          truncated: answer.truncated,
-          model: result.model,
-          contextFiles: result.contextFiles,
-          snapshot: snapshotMeta(loaded)
-        };
-      })
-    );
-  }
-
   server.registerResource(
     "devmap-snapshot",
     "devmap://snapshot",
@@ -523,35 +438,35 @@ export function createDevmapServer(options: DevmapServerOptions): DevmapServer {
   );
 
   server.registerResource(
-    "devmap-feature",
-    new ResourceTemplate("devmap://feature/{id}", {
+    "devmap-area",
+    new ResourceTemplate("devmap://area/{id}", {
       list: async () => {
-        const ids = await listFeatureIds(projectRoot);
+        const ids = await listAreaIds(projectRoot);
         return {
           resources: ids.map((id) => ({
-            uri: `devmap://feature/${id}`,
+            uri: `devmap://area/${id}`,
             name: id,
-            mimeType: "application/json"
+            mimeType: "text/markdown"
           }))
         };
       }
     }),
     {
-      title: "Feature map",
-      description: "Per-feature navigation data from .devmap/features/<id>.json.",
-      mimeType: "application/json"
+      title: "Area",
+      description: "One line per operation of an area, from .devmap/areas/<id>.md.",
+      mimeType: "text/markdown"
     },
     async (uri, variables) => {
       const raw = variables.id;
       const id = Array.isArray(raw) ? raw[0] : raw;
-      if (typeof id !== "string" || !FEATURE_ID_PATTERN.test(id)) {
-        throw new DevmapError(`"${String(id)}" is not a valid feature id.`, "Feature ids are lowercase letters, digits and dashes.");
+      if (typeof id !== "string" || !AREA_ID_PATTERN.test(id)) {
+        throw new DevmapError(`"${String(id)}" is not a valid area id.`, "Area ids are lowercase letters, digits and dashes.");
       }
       try {
-        const text = await readFile(join(projectRoot, ".devmap", "features", `${id}.json`), "utf8");
-        return { contents: [{ uri: uri.href, mimeType: "application/json", text }] };
+        const text = await readFile(join(projectRoot, ".devmap", "areas", `${id}.md`), "utf8");
+        return { contents: [{ uri: uri.href, mimeType: "text/markdown", text }] };
       } catch {
-        throw new DevmapError(`Feature "${id}" was not found.`, "Run devmap analyze, then list resources to see feature ids.");
+        throw new DevmapError(`Area "${id}" was not found.`, "Run devmap analyze, then list resources to see area ids.");
       }
     }
   );
@@ -561,15 +476,13 @@ export function createDevmapServer(options: DevmapServerOptions): DevmapServer {
   return { server, provider, refresher };
 }
 
-const MAX_FLOWS = 20;
-
-async function listFeatureIds(projectRoot: string): Promise<string[]> {
+async function listAreaIds(projectRoot: string): Promise<string[]> {
   try {
-    const files = await readdir(join(projectRoot, ".devmap", "features"));
+    const files = await readdir(join(projectRoot, ".devmap", "areas"));
     return files
-      .filter((file) => file.endsWith(".json"))
-      .map((file) => file.slice(0, -".json".length))
-      .filter((id) => FEATURE_ID_PATTERN.test(id))
+      .filter((file) => file.endsWith(".md"))
+      .map((file) => file.slice(0, -".md".length))
+      .filter((id) => AREA_ID_PATTERN.test(id))
       .sort();
   } catch {
     return [];

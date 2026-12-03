@@ -379,7 +379,8 @@ test("analyze writes lightweight agent navigation alongside the snapshot", async
     )) as { fileIndex: Record<string, { analyzer: string }> };
 
     assert.equal(index.snapshot.path, ".devmap/snapshot.json");
-    assert.match(index.agentInstructions, /feature map/);
+    assert.match(index.agentInstructions, /entryPoints and criticalFiles/);
+    assert.doesNotMatch(index.agentInstructions, /devmap trace/);
     assert.equal(snapshot.fileIndex["index.ts"]?.analyzer, "ts-morph");
   } finally {
     await rm(projectRoot, { recursive: true, force: true });

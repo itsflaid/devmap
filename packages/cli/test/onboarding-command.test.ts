@@ -26,12 +26,11 @@ test("onboarding command renders a snapshot-based guide", async () => {
     assert.match(plainLogs, /How it works/);
     assert.match(plainLogs, /Areas/);
     assert.match(plainLogs, /Start here/);
-    assert.match(plainLogs, /Key flows/);
+    assert.doesNotMatch(plainLogs, /Key flows|What's inside/);
     assert.match(plainLogs, /Go deeper/);
     assert.match(plainLogs, /devmap trace <route>/);
     assert.match(plainLogs, /devmap data <Model>/);
     assert.match(plainLogs, /app\/page\.tsx/);
-    assert.match(plainLogs, /Authentication/);
     assert.match(plainLogs, /devmap doctor/);
     assert.match(plainLogs, /devmap onboarding --write/);
   } finally {

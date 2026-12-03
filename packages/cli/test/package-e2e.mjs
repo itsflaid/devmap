@@ -102,11 +102,9 @@ try {
       "utf8"
     ));
     assert.equal(agentIndex.snapshot.path, ".devmap/snapshot.json");
-    assert.ok(Array.isArray(agentIndex.features));
-    for (const feature of agentIndex.features) {
-      const featureMap = JSON.parse(await readFile(join(projectRoot, feature.map), "utf8"));
-      assert.equal(featureMap.id, feature.id);
-      assert.ok(Array.isArray(featureMap.sourcePriority));
+    assert.equal("features" in agentIndex, false);
+    for (const area of agentIndex.operations?.areas ?? []) {
+      assert.match(await readFile(join(projectRoot, area.file), "utf8"), /^- /m);
     }
 
     const analyzeJson = parseJsonOutput(await runDevmap(projectRoot, [
@@ -116,22 +114,15 @@ try {
     ]));
     assert.equal(analyzeJson.project.framework, expectedFramework);
 
-    const flow = await runDevmap(projectRoot, ["flow"]);
-    const flowOutput = stripAnsi(flow.stdout);
-    if (snapshot.flows.length > 0) {
-      assert.match(flowOutput, /Wrote \.devmap\/flows\/.*\.md/);
-    }
+    const operations = snapshot.operations?.operations ?? [];
+    if (operations.length > 0) {
+      const target = operations[0].id;
+      const flow = await runDevmap(projectRoot, ["flow", target]);
+      assert.match(stripAnsi(flow.stdout), /sequenceDiagram/);
 
-    const flowJson = parseJsonOutput(await runDevmap(projectRoot, [
-      "flow",
-      "--json"
-    ]));
-    assert.equal(flowJson.status, "ok");
-    assert.ok(Array.isArray(flowJson.flows));
-    assert.equal(flowJson.flows.length, snapshot.flows.length);
-    assert.ok(flowJson.writtenPaths.length === flowJson.flows.length);
-    for (const path of flowJson.writtenPaths) {
-      await readFile(join(projectRoot, path.markdown), "utf8");
+      const flowJson = parseJsonOutput(await runDevmap(projectRoot, ["flow", target, "--json"]));
+      assert.equal(flowJson.status, "ok");
+      assert.match(flowJson.diagrams[0], /^sequenceDiagram/);
     }
 
     const doctor = await runDevmap(projectRoot, ["doctor"]);
@@ -171,6 +162,7 @@ try {
       await client.connect(transport);
       const { tools } = await client.listTools();
       assert.ok(tools.some((tool) => tool.name === "devmap_overview"));
+      assert.equal(tools.length, 8);
 
       const overview = await client.callTool({ name: "devmap_overview", arguments: {} });
       assert.notEqual(overview.isError, true);

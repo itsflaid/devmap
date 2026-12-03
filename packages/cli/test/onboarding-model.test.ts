@@ -9,6 +9,17 @@ import { buildOnboardingModel } from "../src/onboarding/modelBuilder.js";
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const nextFixture = join(testDirectory, "fixtures", "nextjs-project");
 
+function operationsIn(area: string, kind: "endpoint" | "command" = "endpoint"): NonNullable<ProjectMap["operations"]> {
+  return {
+    operations: [{
+      id: `GET /${area}`, kind, method: "GET", path: `/${area}`, file: `src/${area}.ts`, area,
+      wrappers: [], guards: [], calls: [], data: [], errors: [], callers: [], screens: [], gaps: []
+    }],
+    shared: [],
+    notes: []
+  };
+}
+
 test("buildOnboardingModel populates all required fields from a full snapshot", async () => {
   const snapshot = await createProjectMap(nextFixture);
   const model = buildOnboardingModel(snapshot, "en");
@@ -33,12 +44,7 @@ test("buildOnboardingModel populates all required fields from a full snapshot", 
     assert.equal(typeof step.step, "string");
   }
 
-  assert.ok(Array.isArray(model.features));
-  for (const feature of model.features) {
-    assert.equal(typeof feature.name, "string");
-    assert.equal(typeof feature.what, "string");
-    assert.ok(feature.name.length > 0);
-  }
+  assert.equal("features" in model, false);
 
   assert.ok(Array.isArray(model.startHere));
   for (const item of model.startHere) {
@@ -64,7 +70,6 @@ test("buildOnboardingModel produces Indonesian when requested", async () => {
   assert.ok(model.tagline.length > 0);
   assert.ok(model.whatThisIs.length > 0);
   assert.ok(model.howItWorks.length > 0);
-  assert.ok(model.features.length > 0);
   assert.ok(model.startHere.length > 0);
 });
 
@@ -84,11 +89,11 @@ test("buildOnboardingModel startHere items have valid order and readable paths",
 
 test("buildCriticalFileReason returns execution reason for core execution responsibility (en)", async () => {
   const snapshot: ProjectMap = {
-    version: "1",
+    version: "2",
     generatedAt: new Date().toISOString(),
     agentInstructions: {
       navigationPolicy: "index-first",
-      defaultMode: "feature-map-first",
+      defaultMode: "operation-map-first",
       maxInitialFiles: 3,
       missingSnapshotAction: "run-devmap-analyze",
       staleSnapshotAction: "run-devmap-analyze-fresh",
@@ -115,8 +120,6 @@ test("buildCriticalFileReason returns execution reason for core execution respon
     routes: [],
     apiRoutes: [],
     externalServices: [],
-    features: [],
-    flows: [],
     onboarding: { recommendedPath: [] },
     changeImpact: {},
     dependencies: {},
@@ -132,11 +135,11 @@ test("buildCriticalFileReason returns execution reason for core execution respon
 
 test("buildCriticalFileReason returns execution reason for core execution responsibility (id)", async () => {
   const snapshot: ProjectMap = {
-    version: "1",
+    version: "2",
     generatedAt: new Date().toISOString(),
     agentInstructions: {
       navigationPolicy: "index-first",
-      defaultMode: "feature-map-first",
+      defaultMode: "operation-map-first",
       maxInitialFiles: 3,
       missingSnapshotAction: "run-devmap-analyze",
       staleSnapshotAction: "run-devmap-analyze-fresh",
@@ -163,8 +166,6 @@ test("buildCriticalFileReason returns execution reason for core execution respon
     routes: [],
     apiRoutes: [],
     externalServices: [],
-    features: [],
-    flows: [],
     onboarding: { recommendedPath: [] },
     changeImpact: {},
     dependencies: {},
@@ -180,11 +181,11 @@ test("buildCriticalFileReason returns execution reason for core execution respon
 
 test("buildCriticalFileReason returns concern reason for core project concern", async () => {
   const snapshot: ProjectMap = {
-    version: "1",
+    version: "2",
     generatedAt: new Date().toISOString(),
     agentInstructions: {
       navigationPolicy: "index-first",
-      defaultMode: "feature-map-first",
+      defaultMode: "operation-map-first",
       maxInitialFiles: 3,
       missingSnapshotAction: "run-devmap-analyze",
       staleSnapshotAction: "run-devmap-analyze-fresh",
@@ -211,8 +212,6 @@ test("buildCriticalFileReason returns concern reason for core project concern", 
     routes: [],
     apiRoutes: [],
     externalServices: [],
-    features: [],
-    flows: [],
     onboarding: { recommendedPath: [] },
     changeImpact: {},
     dependencies: {},
@@ -228,11 +227,11 @@ test("buildCriticalFileReason returns concern reason for core project concern", 
 
 test("buildCriticalFileReason returns fallback for generic critical file", async () => {
   const snapshot: ProjectMap = {
-    version: "1",
+    version: "2",
     generatedAt: new Date().toISOString(),
     agentInstructions: {
       navigationPolicy: "index-first",
-      defaultMode: "feature-map-first",
+      defaultMode: "operation-map-first",
       maxInitialFiles: 3,
       missingSnapshotAction: "run-devmap-analyze",
       staleSnapshotAction: "run-devmap-analyze-fresh",
@@ -259,8 +258,6 @@ test("buildCriticalFileReason returns fallback for generic critical file", async
     routes: [],
     apiRoutes: [],
     externalServices: [],
-    features: [],
-    flows: [],
     onboarding: { recommendedPath: [] },
     changeImpact: {},
     dependencies: {},
@@ -276,11 +273,11 @@ test("buildCriticalFileReason returns fallback for generic critical file", async
 
 test("buildHowItWorks produces CLI flow for node-cli project type", async () => {
   const snapshot: ProjectMap = {
-    version: "1",
+    version: "2",
     generatedAt: new Date().toISOString(),
     agentInstructions: {
       navigationPolicy: "index-first",
-      defaultMode: "feature-map-first",
+      defaultMode: "operation-map-first",
       maxInitialFiles: 3,
       missingSnapshotAction: "run-devmap-analyze",
       staleSnapshotAction: "run-devmap-analyze-fresh",
@@ -305,8 +302,7 @@ test("buildHowItWorks produces CLI flow for node-cli project type", async () => 
     routes: [],
     apiRoutes: [],
     externalServices: [],
-    features: [{ name: "CLI Commands", purpose: "Handles CLI commands", files: [], entryPoints: [], businessFlow: [], searchTerms: [], confidence: "high" as const, evidence: [] }],
-    flows: [],
+    operations: operationsIn("commands", "command"),
     onboarding: { recommendedPath: [] },
     changeImpact: {},
     dependencies: {},
@@ -322,11 +318,11 @@ test("buildHowItWorks produces CLI flow for node-cli project type", async () => 
 
 test("buildHowItWorks produces auth web app flow when auth + routes present", async () => {
   const snapshot: ProjectMap = {
-    version: "1",
+    version: "2",
     generatedAt: new Date().toISOString(),
     agentInstructions: {
       navigationPolicy: "index-first",
-      defaultMode: "feature-map-first",
+      defaultMode: "operation-map-first",
       maxInitialFiles: 3,
       missingSnapshotAction: "run-devmap-analyze",
       staleSnapshotAction: "run-devmap-analyze-fresh",
@@ -351,8 +347,7 @@ test("buildHowItWorks produces auth web app flow when auth + routes present", as
     routes: [{ path: "/login", file: "app/login/page.tsx", kind: "page", methods: ["GET"] }],
     apiRoutes: [{ path: "/api/auth", file: "app/api/auth/route.ts", kind: "api", methods: ["POST"] }],
     externalServices: [],
-    features: [{ name: "Authentication", purpose: "Manages user login", files: [], entryPoints: [], businessFlow: [], searchTerms: [], confidence: "high" as const, evidence: [] }],
-    flows: [],
+    operations: operationsIn("auth"),
     onboarding: { recommendedPath: [] },
     changeImpact: {},
     dependencies: {},
@@ -369,11 +364,11 @@ test("buildHowItWorks produces auth web app flow when auth + routes present", as
 
 test("buildHowItWorks produces public web app flow when routes present without auth", async () => {
   const snapshot: ProjectMap = {
-    version: "1",
+    version: "2",
     generatedAt: new Date().toISOString(),
     agentInstructions: {
       navigationPolicy: "index-first",
-      defaultMode: "feature-map-first",
+      defaultMode: "operation-map-first",
       maxInitialFiles: 3,
       missingSnapshotAction: "run-devmap-analyze",
       staleSnapshotAction: "run-devmap-analyze-fresh",
@@ -398,8 +393,6 @@ test("buildHowItWorks produces public web app flow when routes present without a
     routes: [{ path: "/", file: "src/index.ts", kind: "page", methods: ["GET"] }],
     apiRoutes: [],
     externalServices: [],
-    features: [],
-    flows: [],
     onboarding: { recommendedPath: [] },
     changeImpact: {},
     dependencies: {},
@@ -415,11 +408,11 @@ test("buildHowItWorks produces public web app flow when routes present without a
 
 test("buildHowItWorks produces generic flow when no CLI, auth, or routes", async () => {
   const snapshot: ProjectMap = {
-    version: "1",
+    version: "2",
     generatedAt: new Date().toISOString(),
     agentInstructions: {
       navigationPolicy: "index-first",
-      defaultMode: "feature-map-first",
+      defaultMode: "operation-map-first",
       maxInitialFiles: 3,
       missingSnapshotAction: "run-devmap-analyze",
       staleSnapshotAction: "run-devmap-analyze-fresh",
@@ -444,8 +437,6 @@ test("buildHowItWorks produces generic flow when no CLI, auth, or routes", async
     routes: [],
     apiRoutes: [],
     externalServices: [],
-    features: [],
-    flows: [],
     onboarding: { recommendedPath: [] },
     changeImpact: {},
     dependencies: {},
@@ -461,11 +452,11 @@ test("buildHowItWorks produces generic flow when no CLI, auth, or routes", async
 
 test("buildTagline uses domain summary when present", async () => {
   const snapshot: ProjectMap = {
-    version: "1",
+    version: "2",
     generatedAt: new Date().toISOString(),
     agentInstructions: {
       navigationPolicy: "index-first",
-      defaultMode: "feature-map-first",
+      defaultMode: "operation-map-first",
       maxInitialFiles: 3,
       missingSnapshotAction: "run-devmap-analyze",
       staleSnapshotAction: "run-devmap-analyze-fresh",
@@ -490,27 +481,25 @@ test("buildTagline uses domain summary when present", async () => {
     routes: [],
     apiRoutes: [],
     externalServices: [],
-    features: [],
-    flows: [],
     onboarding: { recommendedPath: [] },
     changeImpact: {},
     dependencies: {},
     fileGraph: {},
     fileIndex: {},
-    domain: { domain: "", summary: "eCommerce platform for managing inventory and orders. Built with modern tooling.", domainFeatures: [], confidence: 0, model: "", tokensUsed: 0 }
+    domain: { domain: "", summary: "eCommerce platform for managing inventory and orders. Built with modern tooling.", confidence: 0, model: "", tokensUsed: 0 }
   };
 
   const model = buildOnboardingModel(snapshot, "en");
   assert.match(model.tagline, /eCommerce platform/);
 });
 
-test("buildTagline uses ownership hint and primary feature when no domain summary", async () => {
+test("buildTagline uses ownership hint and primary area when no domain summary", async () => {
   const snapshot: ProjectMap = {
-    version: "1",
+    version: "2",
     generatedAt: new Date().toISOString(),
     agentInstructions: {
       navigationPolicy: "index-first",
-      defaultMode: "feature-map-first",
+      defaultMode: "operation-map-first",
       maxInitialFiles: 3,
       missingSnapshotAction: "run-devmap-analyze",
       staleSnapshotAction: "run-devmap-analyze-fresh",
@@ -535,8 +524,7 @@ test("buildTagline uses ownership hint and primary feature when no domain summar
     routes: [],
     apiRoutes: [],
     externalServices: [],
-    features: [{ name: "AI Integration", purpose: "Integrates AI services", files: [], entryPoints: [], businessFlow: [], searchTerms: [], confidence: "high" as const, evidence: [] }],
-    flows: [],
+    operations: operationsIn("ai"),
     onboarding: { recommendedPath: [] },
     changeImpact: {},
     dependencies: {},
@@ -548,16 +536,16 @@ test("buildTagline uses ownership hint and primary feature when no domain summar
 
   const model = buildOnboardingModel(snapshot, "en");
   assert.match(model.tagline, /personal/i);
-  assert.match(model.tagline, /ai integration/);
+  assert.match(model.tagline, /\bai\b/);
 });
 
 test("buildTagline uses ownership hint with collaborative capabilities", async () => {
   const snapshot: ProjectMap = {
-    version: "1",
+    version: "2",
     generatedAt: new Date().toISOString(),
     agentInstructions: {
       navigationPolicy: "index-first",
-      defaultMode: "feature-map-first",
+      defaultMode: "operation-map-first",
       maxInitialFiles: 3,
       missingSnapshotAction: "run-devmap-analyze",
       staleSnapshotAction: "run-devmap-analyze-fresh",
@@ -582,8 +570,7 @@ test("buildTagline uses ownership hint with collaborative capabilities", async (
     routes: [],
     apiRoutes: [],
     externalServices: [],
-    features: [{ name: "Authentication", purpose: "Manages login", files: [], entryPoints: [], businessFlow: [], searchTerms: [], confidence: "high" as const, evidence: [] }],
-    flows: [],
+    operations: operationsIn("auth"),
     onboarding: { recommendedPath: [] },
     changeImpact: {},
     dependencies: {},
@@ -594,16 +581,16 @@ test("buildTagline uses ownership hint with collaborative capabilities", async (
 
   const model = buildOnboardingModel(snapshot, "en");
   assert.match(model.tagline, /collaborative/i);
-  assert.match(model.tagline, /authentication/);
+  assert.match(model.tagline, /auth/);
 });
 
-test("buildTagline falls back to bare name when no domain, hint, or feature", async () => {
+test("buildTagline falls back to bare name when no domain, hint, or area", async () => {
   const snapshot: ProjectMap = {
-    version: "1",
+    version: "2",
     generatedAt: new Date().toISOString(),
     agentInstructions: {
       navigationPolicy: "index-first",
-      defaultMode: "feature-map-first",
+      defaultMode: "operation-map-first",
       maxInitialFiles: 3,
       missingSnapshotAction: "run-devmap-analyze",
       staleSnapshotAction: "run-devmap-analyze-fresh",
@@ -628,8 +615,6 @@ test("buildTagline falls back to bare name when no domain, hint, or feature", as
     routes: [],
     apiRoutes: [],
     externalServices: [],
-    features: [],
-    flows: [],
     onboarding: { recommendedPath: [] },
     changeImpact: {},
     dependencies: {},
@@ -643,11 +628,11 @@ test("buildTagline falls back to bare name when no domain, hint, or feature", as
 
 test("buildOnboardingModel handles an empty snapshot gracefully", async () => {
   const minimalSnapshot: ProjectMap = {
-    version: "1",
+    version: "2",
     generatedAt: new Date().toISOString(),
     agentInstructions: {
       navigationPolicy: "index-first",
-      defaultMode: "feature-map-first",
+      defaultMode: "operation-map-first",
       maxInitialFiles: 3,
       missingSnapshotAction: "run-devmap-analyze",
       staleSnapshotAction: "run-devmap-analyze-fresh",
@@ -672,8 +657,6 @@ test("buildOnboardingModel handles an empty snapshot gracefully", async () => {
     routes: [],
     apiRoutes: [],
     externalServices: [],
-    features: [],
-    flows: [],
     onboarding: { recommendedPath: [] },
     changeImpact: {},
     dependencies: {},
@@ -686,8 +669,6 @@ test("buildOnboardingModel handles an empty snapshot gracefully", async () => {
   assert.equal(typeof model.tagline, "string");
   assert.equal(typeof model.whatThisIs, "string");
   assert.ok(Array.isArray(model.howItWorks));
-  assert.ok(Array.isArray(model.features));
-  assert.equal(model.features.length, 0);
   assert.ok(Array.isArray(model.startHere));
   assert.equal(model.startHere.length, 0);
   assert.equal(typeof model.isStale, "boolean");

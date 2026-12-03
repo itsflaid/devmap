@@ -668,10 +668,10 @@ test("a helper most operations use is listed once", async () => {
   });
 });
 
-test("index.json sends agents to the operation map and keeps the feature maps", async () => {
+test("index.json sends agents to the operation map and writes one file per area", async () => {
   await withMap(nextApp, async (map, operations, root) => {
     assert.equal(map.agentInstructions.defaultMode, "operation-map-first");
-    const { featurePaths, areaPaths } = await writeAgentNavigationFiles(root, map);
+    const { areaPaths } = await writeAgentNavigationFiles(root, map);
     const index = JSON.parse(await readFile(join(root, ".devmap", "index.json"), "utf8"));
 
     assert.match(index.agentInstructions, /devmap trace/);
@@ -681,7 +681,7 @@ test("index.json sends agents to the operation map and keeps the feature maps", 
     assert.ok(index.operations.dataModels.includes("Post"), index.operations.dataModels.join(", "));
     assert.equal(index.operations.commands.data, "devmap data <Model>");
     assert.equal(index.operations.commands.area, "devmap map <area>");
-    assert.equal(index.features.length, featurePaths.length);
+    assert.equal("features" in index, false);
 
     const areas = index.operations.areas as Array<{ name: string; operations: number; writes?: string[]; file: string }>;
     assert.equal(areas.reduce((sum, area) => sum + area.operations, 0), operations.operations.length);
@@ -696,7 +696,7 @@ test("index.json sends agents to the operation map and keeps the feature maps", 
     "package.json": pkg({}),
     "src/index.ts": "export const start = () => true;\n"
   }, async (map, _operations, root) => {
-    assert.equal(map.agentInstructions.defaultMode, "feature-map-first");
+    assert.equal(map.agentInstructions.defaultMode, "file-index-first");
     const { areaPaths } = await writeAgentNavigationFiles(root, map);
     assert.deepEqual(areaPaths, []);
     const index = JSON.parse(await readFile(join(root, ".devmap", "index.json"), "utf8"));
@@ -748,8 +748,7 @@ test("map shows areas, one area, and the operations behind a file", async () => 
     assert.match(overview.markdown, /no check found/);
     assert.match(overview.mermaid, /\["posts"\] --> n\d+\["Post"\]/);
 
-    // An exact feature name wins over a looser area spelling; the exact area name still wins over both.
-    assert.equal((await runMap("post", options)).mode, "feature");
+    assert.equal((await runMap("post", options)).target, "posts");
     assert.equal((await runMap("posts", options)).mode, "area");
     const area = await runMap("Posts", options);
     assert.equal(area.mode, "area");
@@ -816,7 +815,7 @@ test("onboarding is built from the map: areas, what to trace first, what the map
     assert.match(markdown, /^- `devmap trace "[^"]+"` \(Post\)$/m);
     assert.match(markdown, /^## What the map can't see$/m);
 
-    // A project without operations keeps the feature table.
+    // A project without operations has no area or trace sections.
     const bare = buildOnboardingModel({ ...map, operations: undefined }, "en");
     assert.deepEqual([bare.areas, bare.traceFirst, bare.mapLimits], [[], [], []]);
     assert.doesNotMatch(buildOnboardingMarkdown(bare), /## Areas|Trace these first/);

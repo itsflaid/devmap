@@ -2,18 +2,6 @@ import type { SignalDescriptor } from "./types.js";
 
 export const DESCRIPTORS: SignalDescriptor[] = [
   {
-    name: "AI Integration",
-    category: "feature",
-    importOnly: true,
-    purpose: "Handles AI providers, LLM calls, prompts, and model context.",
-    genericTerms: [
-      "openai", "groq", "openrouter", "@anthropic-ai/sdk", "anthropic",
-      "google-generative-ai", "@google/generative-ai", "@google/genai", "cohere",
-      "mistralai", "together", "replicate", "huggingface",
-      "langchain", "@langchain", "llamaindex", "@vercel/ai", "ai/react",
-    ],
-  },
-  {
     name: "OpenAI",
     category: "ai-provider",
     importNames: ["openai"],

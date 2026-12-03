@@ -23,20 +23,11 @@ const MAX_RATE_LIMIT_RETRIES = 3;
 
 export const DEFAULT_AI_MODELS = {
   analyze: "openai/gpt-oss-20b",
-  flowNarration: "openai/gpt-oss-20b",
-  explain: "openai/gpt-oss-20b",
   fallback: "openai/gpt-oss-20b"
 } as const;
 
 export const DEFAULT_AI_FALLBACKS = {
   analyze: [
-    "qwen/qwen3.6-27b",
-    "openai/gpt-oss-120b"
-  ],
-  flowNarration: [
-    "openai/gpt-oss-120b"
-  ],
-  explain: [
     "qwen/qwen3.6-27b",
     "openai/gpt-oss-120b"
   ]

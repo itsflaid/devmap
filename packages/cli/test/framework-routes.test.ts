@@ -57,7 +57,7 @@ test("detectRoutes maps Astro pages and endpoints", () => {
   );
 });
 
-test("Astro pages surface as features through project map", async () => {
+test("Astro pages surface as routes through project map", async () => {
   const projectRoot = await buildFixture({
     "package.json": JSON.stringify({ name: "astro-site", dependencies: { astro: "^5.0.0" } }),
     "src/pages/index.astro": "---\n---\n<h1>Home</h1>\n",
@@ -72,8 +72,8 @@ test("Astro pages surface as features through project map", async () => {
       snapshot.routes.map((route) => route.path).sort(),
       ["/", "/blog", "/blog/[slug]"]
     );
-    const names = snapshot.features.map((feature) => feature.name);
-    assert.ok(names.includes("Blog"));
+    const pages = (snapshot.operations?.operations ?? []).filter((operation) => operation.kind === "page");
+    assert.deepEqual(pages.map((operation) => operation.path).sort(), ["/", "/blog", "/blog/[slug]"]);
   } finally {
     await rm(projectRoot, { recursive: true, force: true });
   }
@@ -103,7 +103,7 @@ test("detectFrameworks and detectRoutes handle Nuxt file-based routing", () => {
   );
 });
 
-test("Nuxt pages surface as features through project map", async () => {
+test("Nuxt pages surface as routes through project map", async () => {
   const projectRoot = await buildFixture({
     "package.json": JSON.stringify({ name: "nuxt-app", dependencies: { nuxt: "^3.12.0", vue: "^3.4.0" } }),
     "nuxt.config.ts": "export default defineNuxtConfig({});\n",
@@ -119,8 +119,8 @@ test("Nuxt pages surface as features through project map", async () => {
       snapshot.routes.map((route) => route.path).sort(),
       ["/", "/blog", "/blog/[slug]"]
     );
-    const names = snapshot.features.map((feature) => feature.name);
-    assert.ok(names.includes("Blog"));
+    const pages = (snapshot.operations?.operations ?? []).filter((operation) => operation.kind === "page");
+    assert.deepEqual(pages.map((operation) => operation.path).sort(), ["/", "/blog", "/blog/[slug]"]);
   } finally {
     await rm(projectRoot, { recursive: true, force: true });
   }
@@ -152,12 +152,10 @@ test("Vue Router routes resolve for identifier and lazy-import forms", async () 
   try {
     const snapshot = await createProjectMap(projectRoot);
     assert.equal(snapshot.framework, "vue");
-    const names = snapshot.features.map((feature) => feature.name);
-    assert.ok(names.includes("About"), "identifier form resolves to a feature");
-    assert.ok(names.includes("Contact"), "lazy-import form resolves to a feature");
-
-    const contact = snapshot.features.find((feature) => feature.name === "Contact");
-    assert.ok(contact?.files.includes("src/views/ContactPage.vue"));
+    const paths = snapshot.routes.map((route) => route.path).sort();
+    assert.deepEqual(paths, ["/about", "/contact"]);
+    assert.equal(snapshot.routes.find((route) => route.path === "/about")?.file, "src/views/AboutPage.vue");
+    assert.equal(snapshot.routes.find((route) => route.path === "/contact")?.file, "src/views/ContactPage.vue");
   } finally {
     await rm(projectRoot, { recursive: true, force: true });
   }
@@ -191,7 +189,7 @@ test("detectRoutes maps SvelteKit +page and +server files only", () => {
   );
 });
 
-test("SvelteKit pages surface as features through project map", async () => {
+test("SvelteKit pages surface as routes through project map", async () => {
   const projectRoot = await buildFixture({
     "package.json": JSON.stringify({
       name: "sveltekit-app",
@@ -212,16 +210,14 @@ test("SvelteKit pages surface as features through project map", async () => {
       snapshot.routes.map((route) => route.path).sort(),
       ["/", "/about", "/api/users", "/blog/[slug]", "/dashboard"]
     );
-    const names = snapshot.features.map((feature) => feature.name);
-    assert.ok(names.includes("About"));
-    assert.ok(names.includes("Blog"));
-    assert.ok(names.includes("Dashboard"));
+    const pages = (snapshot.operations?.operations ?? []).filter((operation) => operation.kind === "page");
+    assert.deepEqual(pages.map((operation) => operation.path).sort(), ["/", "/about", "/blog/[slug]", "/dashboard"]);
   } finally {
     await rm(projectRoot, { recursive: true, force: true });
   }
 });
 
-test("Svelte SPA routes from svelte-routing and svelte-spa-router become features", async () => {
+test("Svelte SPA routes from svelte-routing and svelte-spa-router become routes", async () => {
   const projectRoot = await buildFixture({
     "package.json": JSON.stringify({
       name: "svelte-spa",
@@ -257,9 +253,9 @@ test("Svelte SPA routes from svelte-routing and svelte-spa-router become feature
   try {
     const snapshot = await createProjectMap(projectRoot);
     assert.equal(snapshot.framework, "svelte");
-    const names = snapshot.features.map((feature) => feature.name);
-    assert.ok(names.includes("About"), "svelte-routing component form resolves");
-    assert.ok(names.includes("Blog"), "svelte-spa-router object map resolves");
+    const paths = snapshot.routes.map((route) => route.path);
+    assert.ok(paths.includes("/about"), "svelte-routing component form resolves");
+    assert.ok(paths.includes("/blog"), "svelte-spa-router object map resolves");
   } finally {
     await rm(projectRoot, { recursive: true, force: true });
   }
@@ -283,8 +279,7 @@ test("svelte-spa-router object map only matches when the import is present", asy
 
   try {
     const snapshot = await createProjectMap(projectRoot);
-    const names = snapshot.features.map((feature) => feature.name);
-    assert.ok(!names.includes("Fake"), "object map without the svelte-spa-router import must not become a feature");
+    assert.ok(!snapshot.routes.some((route) => route.path === "/fake"), "object map without the svelte-spa-router import must not become a route");
   } finally {
     await rm(projectRoot, { recursive: true, force: true });
   }
@@ -628,7 +623,7 @@ test("detectRoutes reads tRPC procedures built on custom base procedures", () =>
   assert.equal(byPath.has("/trpc/room.watch"), false);
 });
 
-test("tRPC routes surface as features through project map", async () => {
+test("tRPC routes surface as routes and procedures through project map", async () => {
   try {
     const snapshot = await createProjectMap(trpcFixture);
     const routePaths = snapshot.routes.map((r) => r.path).sort();
@@ -637,9 +632,8 @@ test("tRPC routes surface as features through project map", async () => {
     assert.ok(routePaths.includes("/trpc/message.list"), "message.list route detected");
     assert.ok(routePaths.includes("/trpc/message.create"), "message.create route detected");
 
-    const names = snapshot.features.map((f) => f.name);
-    const hasManagement = names.some((n) => n.includes("Management"));
-    assert.ok(hasManagement, "at least one Management feature from tRPC entities");
+    const procedures = (snapshot.operations?.operations ?? []).filter((operation) => operation.kind === "procedure");
+    assert.ok(procedures.length > 0, "tRPC procedures reach the operation map");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
     throw err;

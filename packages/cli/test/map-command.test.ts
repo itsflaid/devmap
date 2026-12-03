@@ -83,7 +83,7 @@ test("map rejects an unknown target with a helpful hint", async () => {
       () => mapCommand("nonexistent-thing", { projectRoot }),
       (error: unknown) => {
         assert.ok(error instanceof Error);
-        assert.match(error.message, /isn't a known area, feature or file/);
+        assert.match(error.message, /isn't a known area or file/);
         return true;
       }
     );
@@ -92,33 +92,16 @@ test("map rejects an unknown target with a helpful hint", async () => {
   }
 });
 
-test("map <feature> separates internal structure from the external boundary", async () => {
+test("map <area> lists the operations of the area, matched without regard to case", async () => {
   const projectRoot = await projectFromFixture(nextFixture);
 
   try {
-    const logs = stripAnsi(
-      await captureOutput(() => mapCommand("Authentication", { projectRoot }))
-    );
+    const logs = stripAnsi(await captureOutput(() => mapCommand("OTHER", { projectRoot })));
 
-    assert.match(logs, /Internal structure/);
-    assert.match(logs, /app\/api\/session\/route\.ts/);
-    assert.match(logs, /lib\/auth\.ts/);
-    assert.match(logs, /Depends on \(outside this feature\)/);
-    assert.match(logs, /lib\/db\.ts/);
-    assert.match(logs, /Used by \(outside this feature\)/);
-  } finally {
-    await rm(projectRoot, { recursive: true, force: true });
-  }
-});
-
-test("map <feature> name match is case-insensitive", async () => {
-  const projectRoot = await projectFromFixture(nextFixture);
-
-  try {
-    const logs = stripAnsi(
-      await captureOutput(() => mapCommand("authentication", { projectRoot }))
-    );
-    assert.match(logs, /map: Authentication/);
+    assert.match(logs, /other: 2 operations/);
+    assert.match(logs, /^- PAGE \/ \|/m);
+    assert.match(logs, /^- GET \/api\/session \|/m);
+    assert.match(logs, /lib\/auth\.ts \(2 of 2\)/);
   } finally {
     await rm(projectRoot, { recursive: true, force: true });
   }
@@ -159,7 +142,7 @@ test("map <file> --depth 1 shows fewer hops than the default", async () => {
   }
 });
 
-test("map --all dumps every file instead of the curated feature view", async () => {
+test("map --all dumps every file instead of the curated area view", async () => {
   const projectRoot = await projectFromFixture(nextFixture);
 
   try {

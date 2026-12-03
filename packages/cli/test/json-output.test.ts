@@ -79,7 +79,7 @@ test("onboarding --json emits guide metadata and markdown", async () => {
     assert.equal(typeof payload.whatThisIs, "string");
     assert.equal(payload.snapshot.stale, false);
     assert.ok(Array.isArray(payload.howItWorks));
-    assert.ok(Array.isArray(payload.features));
+    assert.equal("features" in payload, false);
     assert.ok(Array.isArray(payload.startHere));
     assert.match(payload.markdown, /# json-onboarding/);
     assert.match(payload.markdown, /## What this is/);

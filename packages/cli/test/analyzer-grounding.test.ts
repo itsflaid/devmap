@@ -188,83 +188,11 @@ test("declaration files are never entry points, and type-test folders are not pr
   assert.equal(isArchitectureSource("src/search/query.ts"), true);
 });
 
-test("search terms list only the vocabulary the project's files contain", async () => {
-  await withProject({
-    "package.json": PACKAGE,
-    "src/auth/login.ts": "export function login() { return 1; }\n",
-    "src/auth/session.ts": "export function session() { return 2; }\n",
-    "src/auth/guard.ts": "export function guard() { return 3; }\n"
-  }, async (root) => {
-    const authentication = (await createProjectMap(root)).features.find((feature) => feature.name === "Authentication");
-
-    assert.ok(authentication);
-    for (const vendor of ["clerk", "auth0", "kinde", "firebase/auth", "@supabase/auth", "better-auth"]) {
-      assert.equal(authentication.searchTerms.includes(vendor), false, `${vendor} is not in this project`);
-    }
-    assert.ok(authentication.searchTerms.includes("login"));
-  });
-});
-
-test("an imported vendor package does appear in the search terms", async () => {
-  await withProject({
-    "package.json": PACKAGE,
-    "src/auth/login.ts": "export function login() { return 1; }\n",
-    "src/auth/session.ts": "export function session() { return 2; }\n",
-    "src/auth/config.ts": 'import NextAuth from "next-auth";\nexport const handler = NextAuth({});\n'
-  }, async (root) => {
-    const authentication = (await createProjectMap(root)).features.find((feature) => feature.name === "Authentication");
-
-    assert.ok(authentication?.searchTerms.includes("next-auth"));
-    assert.equal(authentication.searchTerms.includes("clerk"), false);
-  });
-});
-
-test("a root page and a demo folder that both singularize to Home get distinct feature names", async () => {
-  const page = "---\nconst title = 'x';\n---\n<h1>{title}</h1>\n";
-  await withProject({
-    "package.json": PACKAGE,
-    "src/pages/index.astro": page,
-    "src/pages/homes/saas.astro": page,
-    "src/pages/homes/startup.astro": page
-  }, async (root) => {
-    const names = (await createProjectMap(root)).features.map((feature) => feature.name);
-
-    assert.equal(new Set(names).size, names.length, `duplicate names in ${JSON.stringify(names)}`);
-    assert.ok(names.includes("Home"));
-    assert.ok(names.includes("Home (homes)"));
-  });
-});
-
-test("agent navigation keeps both features when two names slug to the same id", async () => {
-  await withProject({
-    "package.json": PACKAGE,
-    "src/auth/login.ts": "export function login() { return 1; }\n",
-    "src/auth/session.ts": "export function session() { return 2; }\n"
-  }, async (root) => {
-    const snapshot = await createProjectMap(root);
-    const [first] = snapshot.features;
-    assert.ok(first);
-    snapshot.features = [
-      { ...first, name: "Checklist Item Management" },
-      { ...first, name: "checklist-item Management" }
-    ];
-
-    const result = await writeAgentNavigationFiles(root, snapshot);
-    const index = JSON.parse(await readFile(result.indexPath, "utf8")) as { features: Array<{ id: string; map: string }> };
-
-    assert.deepEqual(index.features.map((feature) => feature.id), ["checklist-item-management", "checklist-item-management-2"]);
-    assert.equal(result.featurePaths.length, 2);
-    for (const feature of index.features) {
-      assert.equal(JSON.parse(await readFile(join(root, feature.map), "utf8")).id, feature.id);
-    }
-  });
-});
-
 const DOMAIN_INPUT: DomainInferenceInput = {
   entityNames: ["Order", "Customer"],
   relations: [{ from: "Order", to: "Customer", kind: "belongsTo" }],
   capabilities: ["payments"],
-  technicalFeatures: ["Payments"],
+  areas: ["payments"],
   routeCount: 4,
   framework: "nextjs",
   ownershipPattern: "single_user_isolated",
@@ -275,34 +203,6 @@ const DOMAIN_INPUT: DomainInferenceInput = {
 function answer(payload: unknown): () => Promise<string> {
   return async () => typeof payload === "string" ? payload : JSON.stringify(payload);
 }
-
-test("domain inference accepts relatedEntities written as one string", async () => {
-  const result = await inferDomain(DOMAIN_INPUT, answer({
-    domain: "Order Management",
-    summary: "Tracks customer orders.",
-    domainFeatures: [{ name: "Order Tracking", purpose: "Follow an order.", relatedEntities: "Order" }],
-    confidence: 0.8
-  }));
-
-  assert.deepEqual(result?.domainFeatures.map((feature) => feature.relatedEntities), [["Order"]]);
-});
-
-test("domain inference drops features that name entities the project does not have", async () => {
-  const result = await inferDomain(DOMAIN_INPUT, answer({
-    domain: "Order Management",
-    summary: "Tracks customer orders.",
-    domainFeatures: [
-      { name: "Loyalty Points", purpose: "Rewards.", relatedEntities: ["LoyaltyAccount"] },
-      { name: "Customer Orders", purpose: "Orders per customer.", relatedEntities: ["customer", "Invoice"] }
-    ],
-    confidence: 7
-  }));
-
-  assert.deepEqual(result?.domainFeatures, [
-    { name: "Customer Orders", purpose: "Orders per customer.", relatedEntities: ["Customer"] }
-  ]);
-  assert.equal(result?.confidence, 1);
-});
 
 test("domain inference returns null instead of throwing on unusable answers", async () => {
   assert.equal(await inferDomain(DOMAIN_INPUT, answer("not json at all")), null);
@@ -316,7 +216,6 @@ async function cachedDomainRun(poison: (cache: { result: unknown }) => void, fre
     await inferDomain(DOMAIN_INPUT, answer({
       domain: "Order Management",
       summary: "Tracks customer orders.",
-      domainFeatures: [{ name: "Order Tracking", purpose: "Follow an order.", relatedEntities: ["Order"] }],
       confidence: 0.5
     }), root);
 
@@ -330,29 +229,13 @@ async function cachedDomainRun(poison: (cache: { result: unknown }) => void, fre
   return result as Awaited<ReturnType<typeof inferDomain>>;
 }
 
-test("a cached feature with a malformed entity list is dropped without a new model call", async () => {
-  let calls = 0;
-  const result = await cachedDomainRun(
-    (cache) => {
-      (cache.result as { domainFeatures: unknown[] }).domainFeatures = [
-        { name: "Order Tracking", purpose: "Follow an order.", relatedEntities: 42 }
-      ];
-    },
-    async () => { calls += 1; return "{}"; }
-  );
-
-  assert.equal(calls, 0);
-  assert.equal(result?.domain, "Order Management");
-  assert.deepEqual(result?.domainFeatures, []);
-});
-
 test("a cached result that is not an object is a miss and the model is asked again", async () => {
   let calls = 0;
   const result = await cachedDomainRun(
     (cache) => { cache.result = "garbage"; },
     async () => {
       calls += 1;
-      return JSON.stringify({ domain: "Fresh", summary: "Fresh answer.", domainFeatures: [], confidence: 0.4 });
+      return JSON.stringify({ domain: "Fresh", summary: "Fresh answer.", confidence: 0.4 });
     }
   );
 
@@ -374,4 +257,16 @@ test("coverage warnings name unread languages and frameworks without routes", ()
   assert.match(detectCoverageWarnings([source("src/a.ts")], ["react-router"], [])[0] ?? "", /react-router but found no page routes/);
   assert.match(detectCoverageWarnings([source("src/a.ts")], ["express"], [page])[0] ?? "", /express but found no API routes/);
   assert.deepEqual(detectCoverageWarnings([source("src/a.ts")], ["react"], []), []);
+});
+
+test("an unchanged domain input is answered from the cache without a model call", async () => {
+  let calls = 0;
+  const result = await cachedDomainRun(
+    (cache) => { (cache.result as { domain: string }).domain = "Cached Domain"; },
+    async () => { calls += 1; return "{}"; }
+  );
+
+  assert.equal(calls, 0);
+  assert.equal(result?.domain, "Cached Domain");
+  assert.equal("domainFeatures" in (result ?? {}), false);
 });

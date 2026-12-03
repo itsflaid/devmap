@@ -484,7 +484,8 @@ test("devmap_impact follows imports transitively and reports affected features",
       "ordered by hop"
     );
     assert.equal(typeof deep.isCritical, "boolean");
-    assert.ok(Array.isArray(deep.affectedFeatures));
+    assert.ok(Array.isArray(deep.affectedOperations));
+    assert.ok(deep.affectedOperationCount >= deep.affectedOperations.length);
     assert.ok(deep.criticalDependents.every((path) => snapshot.criticalFiles.some((file) => file.path === path)));
 
     const limited = queryImpact(snapshot, hub, { depth: 3, limit: 1 });

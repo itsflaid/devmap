@@ -8,6 +8,7 @@ import {
 } from "../analyzers/graph/index.js";
 import type { ProjectMap } from "../analyzers/pipeline/index.js";
 import { loadSnapshot, type LoadedSnapshot } from "../cache/snapshot.js";
+import { compareText } from "../utils/compare.js";
 import { DevmapError } from "../utils/errors.js";
 import {
   areaSummaries, buildAreaMap, buildAreaOverview, findArea, hasAreas, operationsReadingFile, operationsSection
@@ -25,7 +26,6 @@ import { output, withJsonOutput } from "../utils/output.js";
 
 const USES_DEPTH = 2;
 const USED_BY_DEPTH = 1;
-const FEATURE_MAP_DEPTH = 4;
 
 export type MapOptions = {
   json?: boolean;
@@ -47,7 +47,7 @@ export type MapOptions = {
 
 export type MapResult = {
   status: "ok";
-  mode: "file" | "feature" | "area" | "project";
+  mode: "file" | "area" | "project";
   target: string;
   markdown: string;
   mermaid: string;
@@ -97,11 +97,9 @@ export async function runMap(
     ? buildFileMap(snapshot, resolved.value, options.depth, options.all)
     : resolved.mode === "area"
       ? buildAreaMap(snapshot, findArea(snapshot, resolved.value)!)
-      : resolved.mode === "feature"
-        ? buildFeatureMap(snapshot, resolved.value, options.depth, options.all)
-        : hasAreas(snapshot) && !options.all
-          ? buildAreaOverview(snapshot)
-          : buildProjectMap(snapshot, options.all);
+      : hasAreas(snapshot) && !options.all
+        ? buildAreaOverview(snapshot)
+        : buildProjectMap(snapshot, options.all);
 
   let writtenPaths: MapResult["writtenPaths"];
   if (options.write !== false) {
@@ -130,7 +128,6 @@ export async function runMap(
 
 type ResolvedTarget =
   | { mode: "file"; value: string }
-  | { mode: "feature"; value: string }
   | { mode: "area"; value: string }
   | { mode: "project"; value: "project" };
 
@@ -142,13 +139,6 @@ function resolveMapTarget(snapshot: ProjectMap, target: string | undefined): Res
   const exactArea = findArea(snapshot, target, false);
   if (exactArea) {
     return { mode: "area", value: exactArea.name };
-  }
-
-  const feature = snapshot.features.find(
-    (candidate) => candidate.name.toLowerCase() === target.toLowerCase()
-  );
-  if (feature) {
-    return { mode: "feature", value: feature.name };
   }
 
   const area = findArea(snapshot, target);
@@ -164,9 +154,9 @@ function resolveMapTarget(snapshot: ProjectMap, target: string | undefined): Res
   const names = areaSummaries(snapshot).map((candidate) => candidate.name);
   const known = names.length > 0
     ? `Areas: ${names.slice(0, 30).join(", ")}${names.length > 30 ? ", ..." : ""}.`
-    : `Known features: ${snapshot.features.map((f) => f.name).join(", ") || "(none detected)"}.`;
+    : "This project has no operation map, so there are no areas.";
   throw new DevmapError(
-    `"${target}" isn't a known area, feature or file.`,
+    `"${target}" isn't a known area or file.`,
     `${known} For a file, use its path relative to the project root.`
   );
 }
@@ -223,168 +213,53 @@ function collectEdgesFromTree(
   return edges;
 }
 
-function buildFeatureMap(
-  snapshot: ProjectMap,
-  name: string,
-  depth?: number,
-  all?: boolean
-): { markdown: string; mermaid: string } {
-  const feature = snapshot.features.find((candidate) => candidate.name === name);
-  if (!feature) {
-    throw new DevmapError(`Feature "${name}" not found in the current snapshot.`);
-  }
-
-  const featureFiles = new Set(feature.files);
-  const reverseGraph = buildReverseGraph(snapshot.fileGraph);
-  const root = feature.entryPoint ?? feature.files[0];
-  const maxChildren = all ? Infinity : DEFAULT_MAX_CHILDREN;
-  const listCap = all ? Infinity : DEFAULT_MAX_CHILDREN;
-
-  const internalTree = root
-    ? buildBoundedTree(snapshot.fileGraph, root, depth ?? FEATURE_MAP_DEPTH, {
-        filter: (path) => featureFiles.has(path),
-        maxChildren
-      })
-    : { path: name, children: [], isCycle: false };
-
-  const reached = new Set<string>();
-  if (root) collectTreePaths(internalTree, reached);
-  const unreached = feature.files.filter((path) => path !== root && !reached.has(path));
-
-  const externalDependencies = new Set<string>();
-  for (const file of feature.files) {
-    for (const dependency of snapshot.fileGraph[file] ?? []) {
-      if (!featureFiles.has(dependency)) externalDependencies.add(dependency);
-    }
-  }
-
-  const externalDependents = new Set<string>();
-  for (const file of feature.files) {
-    for (const dependent of reverseGraph[file] ?? []) {
-      if (!featureFiles.has(dependent)) externalDependents.add(dependent);
-    }
-  }
-
-  // Cap the drawn edges to the same (possibly truncated) file set as the flat
-  // lists below, or the mermaid diagram stays huge after the text is capped.
-  const shownDependencies = Number.isFinite(listCap)
-    ? new Set([...externalDependencies].slice(0, listCap))
-    : externalDependencies;
-  const shownDependents = Number.isFinite(listCap)
-    ? new Set([...externalDependents].slice(0, listCap))
-    : externalDependents;
-
-  const dependencyEdges: MermaidEdge[] = [];
-  for (const file of feature.files) {
-    for (const dependency of snapshot.fileGraph[file] ?? []) {
-      if (shownDependencies.has(dependency)) dependencyEdges.push({ from: file, to: dependency });
-    }
-  }
-
-  const dependentEdges: MermaidEdge[] = [];
-  for (const file of feature.files) {
-    for (const dependent of reverseGraph[file] ?? []) {
-      if (shownDependents.has(dependent)) dependentEdges.push({ from: dependent, to: file });
-    }
-  }
-
-  const internalEdges = root ? collectEdgesFromTree(root, internalTree, "forward") : [];
-  const mermaidEdges = [...internalEdges, ...dependencyEdges, ...dependentEdges];
-
-  const sections = [
-    {
-      heading: "Internal structure",
-      body: root ? `${root}\n${renderTree(internalTree)}` : renderTree(internalTree)
-    }
-  ];
-  if (unreached.length > 0) {
-    sections.push({
-      heading: "Other files in this feature",
-      body: renderFlatList(unreached, { cap: listCap })
-    });
-  }
-  sections.push(
-    {
-      heading: "Depends on (outside this feature)",
-      body: renderFlatList([...externalDependencies], { cap: listCap })
-    },
-    {
-      heading: "Used by (outside this feature)",
-      body: renderFlatList([...externalDependents], { cap: listCap })
-    }
-  );
-
-  return {
-    markdown: buildMapMarkdown({ title: name, sections, mermaid: renderMermaid(mermaidEdges) }),
-    mermaid: renderMermaid(mermaidEdges)
-  };
-}
-
-function collectTreePaths(node: MapTreeNode, into: Set<string>): void {
-  into.add(node.path);
-  if (!node.isCycle) {
-    for (const child of node.children) collectTreePaths(child, into);
-  }
-}
-
+/** A project with no operation map: where to start, and how its folders depend on each other. */
 function buildProjectMap(snapshot: ProjectMap, all?: boolean): { markdown: string; mermaid: string } {
   if (all) {
     return buildFullProjectDump(snapshot);
   }
 
-  const features = snapshot.features;
-  const fileToFeature = new Map<string, string>();
-  for (const feature of features) {
-    for (const file of feature.files) {
-      if (!fileToFeature.has(file)) fileToFeature.set(file, feature.name);
-    }
+  const folderOf = (file: string): string => {
+    const parts = file.split("/");
+    parts.pop();
+    return parts.length === 0 ? "(root)" : parts.slice(0, 2).join("/");
+  };
+
+  const folderFiles = new Map<string, number>();
+  for (const file of Object.keys(snapshot.fileIndex)) {
+    const folder = folderOf(file);
+    folderFiles.set(folder, (folderFiles.get(folder) ?? 0) + 1);
   }
+  const folders = [...folderFiles]
+    .sort((left, right) => right[1] - left[1] || compareText(left[0], right[0]))
+    .slice(0, 20)
+    .map(([folder, count]) => `${folder} (${count} file${count === 1 ? "" : "s"})`);
 
-  const featureSummaries = features.map(
-    (feature) => `${feature.name} (${feature.files.length} file${feature.files.length === 1 ? "" : "s"})`
-  );
-
-  const crossFeatureEdgeKeys = new Set<string>();
+  const edgeKeys = new Set<string>();
   const mermaidEdges: MermaidEdge[] = [];
-  for (const feature of features) {
-    for (const file of feature.files) {
-      for (const dependency of snapshot.fileGraph[file] ?? []) {
-        const dependencyFeature = fileToFeature.get(dependency);
-        if (dependencyFeature && dependencyFeature !== feature.name) {
-          const key = `${feature.name}=>${dependencyFeature}`;
-          if (!crossFeatureEdgeKeys.has(key)) {
-            crossFeatureEdgeKeys.add(key);
-            mermaidEdges.push({ from: feature.name, to: dependencyFeature });
-          }
-        }
+  for (const [file, dependencies] of Object.entries(snapshot.fileGraph)) {
+    for (const dependency of dependencies) {
+      const from = folderOf(file);
+      const to = folderOf(dependency);
+      const key = `${from}=>${to}`;
+      if (from !== to && !edgeKeys.has(key)) {
+        edgeKeys.add(key);
+        mermaidEdges.push({ from, to });
       }
     }
   }
 
-  const relationshipLines = [...crossFeatureEdgeKeys].map((key) => {
-    const [from, to] = key.split("=>");
-    return `  - ${from} → ${to}`;
-  });
-
-  const totalFiles = Object.keys(snapshot.fileIndex).length;
-  const mappedFiles = fileToFeature.size;
-  const coverageNote = totalFiles > 0
-    ? `${mappedFiles} of ${totalFiles} files belong to a detected feature. The rest (config, infra, tests, etc.) aren't shown here — use "devmap map <file>" for any specific file.`
-    : "(no files scanned)";
-
   const sections = [
-    {
-      heading: "Features",
-      body: featureSummaries.length > 0 ? renderFlatList(featureSummaries) : "(none detected)"
-    },
-    {
-      heading: "Feature relationships",
-      body: relationshipLines.length > 0
-        ? relationshipLines.join("\n")
-        : "(no cross-feature dependencies detected)"
-    },
     { heading: "Entry points", body: renderFlatList(snapshot.entryPoints) },
-    { heading: "Coverage", body: coverageNote }
+    {
+      heading: "Critical files",
+      body: renderFlatList(snapshot.criticalFiles.slice(0, 10).map((file) => `${file.path} (${file.reasons.join(", ")})`))
+    },
+    { heading: "Largest folders", body: folders.length > 0 ? renderFlatList(folders) : "(no files scanned)" },
+    {
+      heading: "Reading this",
+      body: 'This project has no operation map (no endpoint, page, action, command or exported function was found), so it is described by files and folders. Use "devmap map <file>" for what a file uses and what uses it.'
+    }
   ];
 
   return {

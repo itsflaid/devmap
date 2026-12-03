@@ -2,6 +2,7 @@ import type { ProjectMap } from "../analyzers/pipeline/index.js";
 import type { RouteInfo } from "../analyzers/detectors/routeDetector.js";
 import { uncheckedCount } from "../analyzers/operations/index.js";
 import { declaredModels, summarizeAreas } from "../analyzers/operations/query.js";
+import { compareText } from "../utils/compare.js";
 import { DevmapError } from "../utils/errors.js";
 
 /**
@@ -31,14 +32,6 @@ export type OverviewResult = {
   areas?: Array<{ name: string; operations: number; writes: string[]; noCheck?: number }>;
   /** All areas in the map; `areas` lists the largest ones. */
   areaTotal?: number;
-  features: Array<{
-    name: string;
-    purpose: string;
-    confidence: string;
-    entryPoint?: string;
-    fileCount: number;
-  }>;
-  flows: Array<{ name: string; type: string; purpose: string }>;
   routeCounts: { pages: number; api: number };
   database?: ProjectMap["database"];
   externalServices: string[];
@@ -68,18 +61,6 @@ export function buildOverview(snapshot: ProjectMap, limit = 10): OverviewResult 
         noCheck: uncheckedCount(area.operations)
       }))
     } : {}),
-    features: snapshot.features.map((feature) => ({
-      name: feature.name,
-      purpose: feature.purpose,
-      confidence: feature.confidence,
-      ...(feature.entryPoint ? { entryPoint: feature.entryPoint } : {}),
-      fileCount: feature.files.length
-    })),
-    flows: snapshot.flows.map((flow) => ({
-      name: flow.name,
-      type: flow.type,
-      purpose: flow.purpose
-    })),
     routeCounts: {
       pages: snapshot.routes.filter((route) => route.kind === "page").length,
       api: snapshot.routes.filter((route) => route.kind === "api").length
@@ -92,9 +73,8 @@ export function buildOverview(snapshot: ProjectMap, limit = 10): OverviewResult 
       "devmap_data with a model name to see every operation that reads or writes it",
       "devmap_map with no target for the areas, with an area name for its operations, with a file path for what reads it",
       "devmap_trace with diagram: true to draw a card as a sequence diagram",
-      "devmap_flow with a flow name to trace it end to end",
       "devmap_impact with a file path before changing it",
-      "devmap_find to locate files, features or routes by keyword"
+      "devmap_find to locate operations, files or routes by keyword"
     ]
   };
 }
@@ -180,12 +160,11 @@ export type ImpactResult = {
   file: string;
   purpose?: string;
   scope: string;
-  features: string[];
   importance: number;
   /** True when the file is ranked among the project's critical files. */
   isCritical: boolean;
   criticalReasons?: string[];
-  /** Files/areas likely affected when this file changes. */
+  /** Operations whose handler is this file. */
   impacts: string[];
   /** Files that import this file directly. */
   dependents: string[];
@@ -200,8 +179,9 @@ export type ImpactResult = {
   };
   /** Critical files among the transitive dependents. */
   criticalDependents: string[];
-  /** Features that contain this file or any transitive dependent. */
-  affectedFeatures: string[];
+  /** Operations whose handler is this file or a file that reaches it, capped; see affectedOperationCount. */
+  affectedOperations: string[];
+  affectedOperationCount: number;
   /** Local files this file imports. */
   imports: string[];
   truncated: boolean;
@@ -261,11 +241,10 @@ export function queryImpact(
   }
 
   const criticalPaths = new Set(snapshot.criticalFiles.map((candidate) => candidate.path));
-  const features = new Set<string>(entry.featureRefs);
+  // Operations whose handler is in this file or in a file that reaches it.
+  const operations = new Set<string>(impact.impacts);
   for (const { file: reachedFile } of reached) {
-    for (const feature of snapshot.fileIndex[reachedFile]?.featureRefs ?? []) {
-      features.add(feature);
-    }
+    for (const id of snapshot.changeImpact[reachedFile]?.impacts ?? []) operations.add(id);
   }
   const criticalDependents = reached
     .filter((candidate) => criticalPaths.has(candidate.file))
@@ -275,7 +254,6 @@ export function queryImpact(
     file,
     ...(entry.purpose ? { purpose: entry.purpose } : {}),
     scope: entry.scope,
-    features: entry.featureRefs,
     importance: entry.importance,
     isCritical: critical !== undefined,
     ...(critical ? { criticalReasons: critical.reasons } : {}),
@@ -289,18 +267,20 @@ export function queryImpact(
       truncated: reached.length > cap
     },
     criticalDependents: criticalDependents.slice(0, cap),
-    affectedFeatures: [...features].sort(),
+    affectedOperations: [...operations].sort(compareText).slice(0, cap),
+    affectedOperationCount: operations.size,
     imports: imports.slice(0, cap),
     truncated:
       impact.impacts.length > cap
       || impact.dependents.length > cap
       || imports.length > cap
       || reached.length > cap
+      || operations.size > cap
   };
 }
 
 export type FindHit =
-  | { type: "feature"; name: string; purpose: string; entryPoint?: string; score: number }
+  | { type: "operation"; id: string; kind: string; area?: string; file: string; score: number }
   | { type: "file"; path: string; purpose?: string; scope: string; score: number }
   | { type: "route"; path: string; file: string; kind: string; methods?: string[]; score: number };
 
@@ -337,17 +317,18 @@ export function queryFind(snapshot: ProjectMap, query: string, limit?: number): 
   const cap = clampLimit(limit, 15);
   const hits: FindHit[] = [];
 
-  for (const feature of snapshot.features) {
+  for (const operation of snapshot.operations?.operations ?? []) {
     const score =
-      scoreText(feature.name, tokens, 5)
-      + scoreText(feature.searchTerms.join(" "), tokens, 3)
-      + scoreText(feature.purpose, tokens, 1);
+      scoreText(operation.id, tokens, 5)
+      + scoreText(operation.area ?? "", tokens, 3)
+      + scoreText(operation.file, tokens, 1);
     if (score > 0) {
       hits.push({
-        type: "feature",
-        name: feature.name,
-        purpose: feature.purpose,
-        ...(feature.entryPoint ? { entryPoint: feature.entryPoint } : {}),
+        type: "operation",
+        id: operation.id,
+        kind: operation.kind,
+        ...(operation.area ? { area: operation.area } : {}),
+        file: operation.file,
         score: score + 2
       });
     }

@@ -7,7 +7,6 @@ import type {
   OnboardingLanguage,
   OnboardingModel,
   ConceptualStep,
-  FeatureSummary,
   StartHereItem,
   AreaRow,
   TraceFirstItem,
@@ -27,7 +26,6 @@ export function buildOnboardingModel(
     stackLine: buildStackLine(snapshot),
     whatThisIs: buildWhatThisIs(snapshot, language),
     howItWorks: buildHowItWorks(snapshot, language),
-    features: buildFeatureSummaries(snapshot, language),
     areas: buildAreas(snapshot),
     areaTotal: snapshot.operations ? summarizeAreas(snapshot.operations, declaredModels(snapshot.entityGraph)).length : 0,
     traceFirst: buildTraceFirst(snapshot),
@@ -86,20 +84,19 @@ function buildMapLimits(snapshot: ProjectMap, language: OnboardingLanguage): str
 }
 
 // Cross-cutting capabilities and generic pages say little about what a project is for.
-const SUPPORTING_FEATURES = new Set([
-  "404", "ai integration", "analytics", "authentication", "background jobs", "caching",
-  "doc", "documentation", "email", "encryption", "file upload", "guide", "home",
-  "internationalization", "login", "logging & monitoring", "notifications", "rate limiting",
-  "register", "testing", "user management"
-]);
+/** The largest areas of the operation map, without the catch-all `other`. */
+function mainAreas(snapshot: ProjectMap): string[] {
+  return buildAreas(snapshot)
+    .filter((area) => area.name !== "other" && area.name !== "commands" && area.name !== "exports")
+    .slice(0, 3)
+    .map((area) => area.name);
+}
 
-/** Features in the order that describes the project: domain features by size first, supporting ones last. */
-function rankFeatures(snapshot: ProjectMap): ProjectMap["features"] {
-  const domain = snapshot.features
-    .filter((feature) => !SUPPORTING_FEATURES.has(feature.name.toLowerCase()))
-    .sort((a, b) => b.files.length - a.files.length || compareText(a.name, b.name));
-  const supporting = snapshot.features.filter((feature) => SUPPORTING_FEATURES.has(feature.name.toLowerCase()));
-  return [...domain, ...supporting];
+const AUTH_AREA = /^(auth|authentication|login|logout|register|signin|signup|session|sessions)$/i;
+
+function hasAuth(snapshot: ProjectMap): boolean {
+  return snapshot.externalServices.includes("NextAuth")
+    || (snapshot.operations?.operations ?? []).some((operation) => operation.area !== undefined && AUTH_AREA.test(operation.area));
 }
 
 function buildTagline(snapshot: ProjectMap, language: OnboardingLanguage): string {
@@ -116,18 +113,18 @@ function buildTagline(snapshot: ProjectMap, language: OnboardingLanguage): strin
   }
 
   const ownershipHint = resolveOwnershipHint(snapshot, language);
-  const primaryFeature = rankFeatures(snapshot)[0];
+  const primaryArea = mainAreas(snapshot)[0];
 
-  if (ownershipHint && primaryFeature) {
+  if (ownershipHint && primaryArea) {
     return language === "id"
-      ? `${ownershipHint} dengan ${primaryFeature.name.toLowerCase()} sebagai fitur utama.`
-      : `${ownershipHint} with ${primaryFeature.name.toLowerCase()} as the core feature.`;
+      ? `${ownershipHint} dengan area ${primaryArea.toLowerCase()} sebagai yang utama.`
+      : `${ownershipHint} with ${primaryArea.toLowerCase()} as its main area.`;
   }
 
-  if (primaryFeature && snapshot.project.framework !== "unknown") {
+  if (primaryArea && snapshot.project.framework !== "unknown") {
     return language === "id"
-      ? `Aplikasi ${snapshot.project.framework} untuk ${primaryFeature.name.toLowerCase()}.`
-      : `${snapshot.project.framework} app for ${primaryFeature.name.toLowerCase()}.`;
+      ? `Aplikasi ${snapshot.project.framework} dengan area ${primaryArea.toLowerCase()}.`
+      : `${snapshot.project.framework} app with a ${primaryArea.toLowerCase()} area.`;
   }
 
   const known = snapshot.project.framework !== "unknown" ? snapshot.project.framework : null;
@@ -204,23 +201,23 @@ function buildStackLine(snapshot: ProjectMap): string {
 function buildWhatThisIs(snapshot: ProjectMap, language: OnboardingLanguage): string {
   const sentences: string[] = [];
   const name = snapshot.project.name || (language === "id" ? "Project ini" : "This project");
-  const features = rankFeatures(snapshot).map((f) => f.name);
+  const areas = mainAreas(snapshot);
 
   if (snapshot.ai?.architecture) {
     sentences.push(snapshot.ai.architecture);
-  } else if (features.length > 0) {
-    const topFeatures = features.slice(0, 3).map((f) => f.toLowerCase()).join(", ");
+  } else if (areas.length > 0) {
+    const topFeatures = areas.map((area) => area.toLowerCase()).join(", ");
     if (isLibraryOnly(snapshot)) {
       sentences.push(
         language === "id"
-          ? `${name} adalah library; kodenya menyentuh area ${topFeatures}.`
-          : `${name} is a library; its code touches ${topFeatures}.`
+          ? `${name} adalah library; kodenya memiliki area ${topFeatures}.`
+          : `${name} is a library; its operations fall in ${topFeatures}.`
       );
     } else {
       sentences.push(
         language === "id"
-          ? `${name} menangani ${topFeatures}.`
-          : `${name} handles ${topFeatures}.`
+          ? `${name} memiliki area ${topFeatures}.`
+          : `${name} has the areas ${topFeatures}.`
       );
     }
   }
@@ -266,7 +263,7 @@ function buildWhatThisIs(snapshot: ProjectMap, language: OnboardingLanguage): st
 }
 
 function buildHowItWorks(snapshot: ProjectMap, language: OnboardingLanguage): ConceptualStep[] {
-  const hasAuth = snapshot.features.some((f) => f.name === "Authentication");
+  const authenticated = hasAuth(snapshot);
   const hasRoutes = snapshot.routes.length > 0 || snapshot.apiRoutes.length > 0;
   const hasDatabase = Boolean(snapshot.database);
   const isCli = snapshot.project.projectTypes.includes("node-cli")
@@ -277,7 +274,7 @@ function buildHowItWorks(snapshot: ProjectMap, language: OnboardingLanguage): Co
     return buildCliFlow(snapshot, language);
   }
 
-  if (hasAuth && hasRoutes) {
+  if (authenticated && hasRoutes) {
     return buildAuthWebAppFlow(snapshot, language, domainPattern, hasDatabase);
   }
 
@@ -289,9 +286,9 @@ function buildHowItWorks(snapshot: ProjectMap, language: OnboardingLanguage): Co
 }
 
 function buildCliFlow(snapshot: ProjectMap, language: OnboardingLanguage): ConceptualStep[] {
-  const commands = snapshot.features
-    .filter((f) => f.name === "CLI Commands" || f.name.toLowerCase().includes("command"))
-    .map((f) => f.name);
+  const commands = (snapshot.operations?.operations ?? [])
+    .filter((operation) => operation.kind === "command")
+    .map((operation) => operation.path);
 
   if (language === "id") {
     return [
@@ -407,36 +404,6 @@ function buildGenericFlow(snapshot: ProjectMap, language: OnboardingLanguage): C
   ];
 }
 
-function buildFeatureSummaries(
-  snapshot: ProjectMap,
-  language: OnboardingLanguage
-): FeatureSummary[] {
-  return snapshot.features.map((feature) => ({
-    name: feature.name,
-    what: buildFeatureWhat(feature, language),
-    entryFile: feature.entryPoint ?? feature.entryPoints?.[0],
-  }));
-}
-
-function buildFeatureWhat(
-  feature: ProjectMap["features"][number],
-  language: OnboardingLanguage
-): string {
-  if (feature.purpose && !isBoilerplatePurpose(feature.purpose)) {
-    return feature.purpose.split(/\.\s+/)[0].replace(/\.$/, "") + ".";
-  }
-
-  const name = feature.name.toLowerCase();
-  if (language === "id") {
-    return `Menangani ${name} dalam project.`;
-  }
-  return `Handles ${name} for the project.`;
-}
-
-function isBoilerplatePurpose(purpose: string): boolean {
-  return /\b(exposes|contains project code|identifies .* capability|detected as)\b/i.test(purpose);
-}
-
 function buildStartHere(
   snapshot: ProjectMap,
   language: OnboardingLanguage
@@ -450,9 +417,10 @@ function buildStartHere(
     items.set(path, { path, reason, order: order++ });
   };
 
-  const authFeature = snapshot.features.find((f) => f.name === "Authentication");
-  if (authFeature?.entryPoint) {
-    add(authFeature.entryPoint,
+  const authOperation = (snapshot.operations?.operations ?? [])
+    .find((operation) => operation.area !== undefined && AUTH_AREA.test(operation.area));
+  if (authOperation) {
+    add(authOperation.file,
       language === "id"
         ? "Pahami siapa yang boleh akses apa sebelum membaca yang lain"
         : "Understand who can access what before reading anything else"
@@ -478,18 +446,14 @@ function buildStartHere(
     );
   }
 
-  const sortedFeatures = [...snapshot.features]
-    .filter((f) => f.name !== "Authentication")
-    .filter((f) => f.confidence === "high" || f.confidence === "medium")
-    .slice(0, 5);
-
-  for (const feature of sortedFeatures) {
-    const ep = feature.entryPoint ?? feature.entryPoints?.[0];
-    if (ep) {
-      add(ep,
+  const operations = snapshot.operations?.operations ?? [];
+  for (const item of buildTraceFirst(snapshot)) {
+    const operation = operations.find((candidate) => candidate.id === item.operation);
+    if (operation) {
+      add(operation.file,
         language === "id"
-          ? `Entry point untuk ${feature.name.toLowerCase()}`
-          : `Entry point for ${feature.name.toLowerCase()}`
+          ? `Handler yang menulis ${item.model}`
+          : `Handler that writes ${item.model}`
       );
     }
   }

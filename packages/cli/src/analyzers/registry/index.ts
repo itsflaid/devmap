@@ -4,19 +4,8 @@ import { DESCRIPTORS as paymentsDescriptors } from "./payments.js";
 import { DESCRIPTORS as fileUploadDescriptors } from "./file-upload.js";
 import { DESCRIPTORS as emailDescriptors } from "./email.js";
 import { DESCRIPTORS as aiProviderDescriptors } from "./ai-providers.js";
-import { DESCRIPTORS as notificationsDescriptors } from "./notifications.js";
-import { DESCRIPTORS as cachingDescriptors } from "./caching.js";
-import { DESCRIPTORS as searchDescriptors } from "./search.js";
-import { DESCRIPTORS as backgroundJobsDescriptors } from "./background-jobs.js";
-import { DESCRIPTORS as loggingMonitoringDescriptors } from "./logging-monitoring.js";
-import { DESCRIPTORS as testingDescriptors } from "./testing.js";
-import { DESCRIPTORS as internationalizationDescriptors } from "./internationalization.js";
-import { DESCRIPTORS as analyticsDescriptors } from "./analytics.js";
-import { DESCRIPTORS as rateLimitingDescriptors } from "./rate-limiting.js";
-import { DESCRIPTORS as cmsContentDescriptors } from "./cms-content.js";
 import { DESCRIPTORS as databaseDescriptors } from "./database.js";
 import { DESCRIPTORS as firebaseDescriptors } from "./firebase.js";
-import { DESCRIPTORS as encryptionDescriptors } from "./encryption.js";
 
 export type { SignalDescriptor };
 
@@ -26,48 +15,11 @@ export const REGISTRY_DESCRIPTORS: SignalDescriptor[] = [
   ...fileUploadDescriptors,
   ...emailDescriptors,
   ...aiProviderDescriptors,
-  ...notificationsDescriptors,
-  ...cachingDescriptors,
-  ...searchDescriptors,
-  ...backgroundJobsDescriptors,
-  ...loggingMonitoringDescriptors,
-  ...testingDescriptors,
-  ...internationalizationDescriptors,
-  ...analyticsDescriptors,
-  ...rateLimitingDescriptors,
-  ...cmsContentDescriptors,
   ...databaseDescriptors,
   ...firebaseDescriptors,
-  ...encryptionDescriptors,
 ];
 
 const descriptorByName = new Map(REGISTRY_DESCRIPTORS.map((descriptor) => [descriptor.name, descriptor]));
-
-export type FeatureSignal = {
-  name: string;
-  terms: string[];
-  importTerms?: string[];
-  excludePaths?: RegExp[];
-  purpose: string;
-  importOnly?: true;
-  minimumDistinctFiles?: number;
-};
-
-export const FEATURE_SIGNALS: FeatureSignal[] = REGISTRY_DESCRIPTORS
-  .filter((descriptor) => descriptor.category === "feature")
-  .map((descriptor) => ({
-    name: descriptor.name,
-    terms: descriptor.genericTerms ?? [],
-    ...(descriptor.importTerms?.length ? { importTerms: descriptor.importTerms } : {}),
-    ...(descriptor.excludePaths?.length
-      ? { excludePaths: descriptor.excludePaths.map((source) => new RegExp(source, "i")) }
-      : {}),
-    purpose: descriptor.purpose ?? `Identifies ${descriptor.name.toLowerCase()} capability in the project.`,
-    ...(descriptor.importOnly ? { importOnly: true } : {}),
-    ...(descriptor.minimumDistinctFiles !== undefined
-      ? { minimumDistinctFiles: descriptor.minimumDistinctFiles }
-      : {}),
-  }));
 
 const SERVICE_NAMES = [
   "Prisma", "Supabase", "Stripe", "NextAuth", "Midtrans", "Resend",

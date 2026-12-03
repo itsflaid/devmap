@@ -25,7 +25,8 @@ test("DEVMAP.md contains workflow and AI-agent guidance", () => {
   assert.match(content, /devmap analyze/);
   assert.match(content, /Navigation Order/);
   assert.match(content, /\.devmap\/index\.json/);
-  assert.match(content, /\.devmap\/features\/\*\.json/);
+  assert.match(content, /\.devmap\/areas\/\*\.md/);
+  assert.doesNotMatch(content, /\.devmap\/features/);
   assert.match(content, /snapshot\.json.*only when/is);
   assert.match(content, /--json/);
   assert.match(content, /\.devmap\/snapshot\.json/);

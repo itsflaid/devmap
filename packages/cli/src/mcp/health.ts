@@ -16,7 +16,6 @@ const EXPECTED_TOOLS = [
   "devmap_trace",
   "devmap_data",
   "devmap_map",
-  "devmap_flow",
   "devmap_routes",
   "devmap_impact",
   "devmap_find",

@@ -4,7 +4,7 @@ import type { ProjectMap } from "../analyzers/pipeline/index.js";
 import { isSnapshotStale, readSnapshotOrThrow } from "../cache/snapshot.js";
 import { buildOnboardingModel } from "../onboarding/modelBuilder.js";
 import type {
-  AreaRow, ConceptualStep, FeatureSummary, OnboardingLanguage, OnboardingModel, StartHereItem, TraceFirstItem
+  AreaRow, ConceptualStep, OnboardingLanguage, OnboardingModel, StartHereItem, TraceFirstItem
 } from "../onboarding/model.js";
 import { DevmapError } from "../utils/errors.js";
 import { output, withJsonOutput } from "../utils/output.js";
@@ -29,7 +29,6 @@ export type OnboardingGuide = {
   stackLine: string;
   whatThisIs: string;
   howItWorks: ConceptualStep[];
-  features: FeatureSummary[];
   areas: AreaRow[];
   traceFirst: TraceFirstItem[];
   mapLimits: string[];
@@ -73,7 +72,7 @@ async function runOnboarding(options: OnboardingOptions): Promise<OnboardingGuid
   const model = buildOnboardingModel(snapshot, language);
   model.isStale = stale;
 
-  const markdown = buildOnboardingMarkdown(model, { stale, language, flows: snapshot.flows });
+  const markdown = buildOnboardingMarkdown(model, { stale, language });
   const writtenPath = options.write ? "ONBOARDING.md" : null;
 
   if (writtenPath) {
@@ -88,7 +87,6 @@ async function runOnboarding(options: OnboardingOptions): Promise<OnboardingGuid
     stackLine: model.stackLine,
     whatThisIs: model.whatThisIs,
     howItWorks: model.howItWorks,
-    features: model.features,
     areas: model.areas,
     traceFirst: model.traceFirst,
     mapLimits: model.mapLimits,
@@ -107,7 +105,6 @@ export function buildOnboardingMarkdown(
   options: {
     stale?: boolean;
     language?: OnboardingLanguage;
-    flows?: ProjectMap["flows"];
   } = {}
 ): string {
   const lang = options.language ?? model.language;
@@ -147,11 +144,6 @@ export function buildOnboardingMarkdown(
     sections.push("");
     sections.push(...renderAreaTable(model.areas, lang, model.areaTotal));
     sections.push("");
-  } else if (model.features.length > 0) {
-    sections.push(lang === "id" ? "## Fitur yang ada" : "## What's inside");
-    sections.push("");
-    sections.push(...renderFeatureTable(model.features, lang));
-    sections.push("");
   }
 
   if (model.traceFirst.length > 0) {
@@ -175,14 +167,6 @@ export function buildOnboardingMarkdown(
     sections.push("");
   }
 
-  const flows = options.flows ?? [];
-  if (flows.length > 0) {
-    sections.push(lang === "id" ? "## Flow utama" : "## Key flows");
-    sections.push("");
-    sections.push(...renderKeyFlows(flows, lang));
-    sections.push("");
-  }
-
   sections.push(lang === "id" ? "## Lebih dalam" : "## Go deeper");
   sections.push("");
   sections.push(...renderGoDeeper(lang));
@@ -195,19 +179,6 @@ export function buildOnboardingMarkdown(
   );
 
   return sections.join("\n").replace(/\n{3,}/g, "\n\n");
-}
-
-function renderFeatureTable(features: FeatureSummary[], lang: OnboardingLanguage): string[] {
-  const header = lang === "id"
-    ? ["| Fitur | Fungsi |", "|-------|--------|"]
-    : ["| Feature | What it does |", "|---------|-------------|"];
-
-  const rows = features.map((f) => {
-    const entryNote = f.entryFile ? ` Entry: \`${f.entryFile}\`` : "";
-    return `| ${f.name} | ${f.what}${entryNote} |`;
-  });
-
-  return [...header, ...rows];
 }
 
 function renderAreaTable(areas: AreaRow[], lang: OnboardingLanguage, total: number): string[] {
@@ -236,36 +207,6 @@ function renderStartHereTable(items: StartHereItem[], lang: OnboardingLanguage):
   return [...header, ...rows];
 }
 
-function renderKeyFlows(flows: ProjectMap["flows"], lang: OnboardingLanguage): string[] {
-  const lines: string[] = [];
-
-  const topFlows = flows
-    .filter((f) => f.steps.length > 1)
-    .slice(0, 3);
-
-  for (const flow of topFlows) {
-    lines.push(`### ${flow.name}`);
-    lines.push("");
-
-    if (flow.entryPoint) {
-      lines.push(`\`${flow.entryPoint}\``);
-    }
-
-    for (let i = 0; i < flow.steps.length; i++) {
-      const step = flow.steps[i];
-      const isLast = i === flow.steps.length - 1;
-      const fileLabel = step.file ? `\`${step.file}\`` : step.label;
-      const purposeNote = step.purpose ? `  — ${step.purpose}` : "";
-      const prefix = isLast ? "  └─" : "  ├─";
-      lines.push(`${prefix} ${fileLabel}${purposeNote}`);
-    }
-
-    lines.push("");
-  }
-
-  return lines;
-}
-
 // Only commands registered in index.ts; a new command must be added here to appear in the guide.
 const AVAILABLE_COMMANDS = new Set([
   "init",
@@ -275,7 +216,6 @@ const AVAILABLE_COMMANDS = new Set([
   "doctor",
   "map",
   "flow",
-  "explain",
   "trace",
   "data",
 ]);
@@ -294,9 +234,8 @@ const GO_DEEPER_ENTRIES: GoDeeperEntry[] = [
   { command: "doctor", en: "diagnose DevMap setup issues", id: "diagnosis masalah pengaturan DevMap" },
   { command: "config", args: "model <model>", en: "set a model override or restore automatic routing", id: "atur override model atau routing otomatis" },
   { command: "init", en: "initialize DevMap configuration", id: "inisialisasi konfigurasi DevMap" },
-  { command: "explain", args: "<file>", en: "understand what a specific file does", id: "pahami apa yang dilakukan file tertentu" },
   { command: "map", en: "see the areas of the project, or one area, file or feature", id: "lihat area proyek, atau satu area, file atau feature" },
-  { command: "flow", en: "trace a request end-to-end", id: "trace request dari awal sampai akhir" },
+  { command: "flow", en: "draw an operation as a sequence diagram", id: "gambar sebuah operation sebagai sequence diagram" },
 ];
 
 function renderGoDeeper(lang: OnboardingLanguage): string[] {

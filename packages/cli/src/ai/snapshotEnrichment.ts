@@ -30,19 +30,6 @@ export async function enrichSnapshotWithAi(
     enriched = applyFilePurposeUpdates(enriched, updates);
   }
 
-  if (enriched.features.length > 0) {
-    const featureUpdates = await completeJsonArray<FeatureTermsResult>(
-      client,
-      buildFeatureTermsMessages(enriched),
-      model,
-      modelFallbacks
-    );
-
-    if (featureUpdates.length > 0) {
-      enriched = applyFeatureUpdates(enriched, featureUpdates);
-    }
-  }
-
   return enriched;
 }
 
@@ -51,18 +38,11 @@ type FilePurposeInput = {
   scope: string;
   exports: string[];
   imports: string[];
-  featureRefs: string[];
   importance: number;
 };
 
 type FilePurposeResult = {
   path?: unknown;
-  purpose?: unknown;
-  searchTerms?: unknown;
-};
-
-type FeatureTermsResult = {
-  name?: unknown;
   purpose?: unknown;
   searchTerms?: unknown;
 };
@@ -77,7 +57,6 @@ function selectEligibleFiles(snapshot: ProjectMap): FilePurposeInput[] {
       && (
         criticalPaths.has(path)
         || file.importance >= 20
-        || file.featureRefs.length > 0
         || isSemanticEnrichmentCandidate(path, file)
       )
     )
@@ -86,7 +65,6 @@ function selectEligibleFiles(snapshot: ProjectMap): FilePurposeInput[] {
       scope: file.scope,
       exports: file.exportedSymbols.slice(0, 8),
       imports: file.imports.slice(0, 8),
-      featureRefs: file.featureRefs.slice(0, 5),
       importance: file.importance
     }));
 }
@@ -121,34 +99,6 @@ function isSemanticEnrichmentCandidate(path: string, file: ProjectMap["fileIndex
   return /(^|\/)(src\/)?(auth|proxy|middleware)\.[cm]?[jt]sx?$/.test(normalizedPath)
     || /providers?\.[cm]?[jt]sx?$/.test(normalizedPath) && text.includes("next-auth")
     || /(app-shell|layout)\.[cm]?[jt]sx?$/.test(normalizedPath) && /\b(signout|usesession|sessionprovider)\b/.test(text);
-}
-
-function buildFeatureTermsMessages(snapshot: ProjectMap): AiMessage[] {
-  const features = snapshot.features.map((feature) => ({
-    name: feature.name,
-    files: feature.files,
-    entryPoints: feature.entryPoints,
-    currentSearchTerms: feature.searchTerms
-  }));
-
-  return [
-    {
-      role: "system",
-      content: [
-        "You improve feature metadata for a compact repository snapshot.",
-        "Return a JSON array only.",
-        "Each item must have name, purpose, and searchTerms.",
-        "purpose must be one sentence maximum.",
-        "searchTerms must be max 8 concrete retrieval terms.",
-        "Avoid vague terms: data, logic, handler, service, feature, app, page.",
-        "Do not invent files or project-specific paths."
-      ].join(" ")
-    },
-    {
-      role: "user",
-      content: JSON.stringify(features, null, 2)
-    }
-  ];
 }
 
 async function completeJsonArray<T>(
@@ -193,29 +143,6 @@ function applyFilePurposeUpdates(
   }
 
   return { ...snapshot, fileIndex };
-}
-
-function applyFeatureUpdates(
-  snapshot: ProjectMap,
-  updates: FeatureTermsResult[]
-): ProjectMap {
-  return {
-    ...snapshot,
-    features: snapshot.features.map((feature) => {
-      const update = updates.find((item) => item.name === feature.name);
-      if (!update) {
-        return feature;
-      }
-
-      const purpose = normalizePurpose(update.purpose);
-      const searchTerms = normalizeSearchTerms(update.searchTerms);
-      return {
-        ...feature,
-        ...(purpose ? { purpose } : {}),
-        searchTerms: mergeTerms(feature.searchTerms, searchTerms)
-      };
-    })
-  };
 }
 
 function normalizePurpose(value: unknown): string | null {

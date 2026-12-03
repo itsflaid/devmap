@@ -13,7 +13,7 @@ Before working in this repository, read \`DEVMAP.md\` for project metadata and a
 
 ### Ask the map first
 
-DevMap groups every endpoint, tRPC procedure, page and server action into areas and keeps one card for each.
+DevMap groups every endpoint, tRPC procedure, page, server action, CLI command and exported library function into areas and keeps one card for each.
 
 - \`devmap map\`: the areas of the project, what each writes and how many operations have no check found. \`devmap map <area>\` lists the operations of one area; \`devmap map <file>\` names the operations that read a file.
 - \`devmap trace <route, id or file>\`: access checks, data reads and writes with their \`where\` keys, errors, callers and pages, with files and lines. Add \`--diagram\` for a sequence diagram. Without a target it lists the operations.
@@ -26,10 +26,8 @@ Read the source a card names before changing it. \`partial\` and \`note:\` lines
 ### When the map does not cover the task
 
 1. Read \`.devmap/index.json\`.
-2. Pick the relevant feature by name or keywords.
-3. Open the matching \`.devmap/features/*.json\` map.
-4. Inspect only files listed in \`sourcePriority\` first.
-5. Fall back to \`.devmap/snapshot.json\` only when the steps above are insufficient.
+2. Open the \`entryPoints\` and \`criticalFiles\` it lists.
+3. Fall back to \`.devmap/snapshot.json\` only when the steps above are insufficient: its \`fileIndex\` holds a purpose and search terms for every file.
 
 Do not scan the whole repository. Inspect the smallest relevant set of files first.
 

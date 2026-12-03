@@ -84,7 +84,6 @@ test("server lists tools; only devmap_analyze is not read-only", async () => {
       "devmap_analyze",
       "devmap_data",
       "devmap_find",
-      "devmap_flow",
       "devmap_impact",
       "devmap_map",
       "devmap_overview",
@@ -108,7 +107,7 @@ test("server lists tools; only devmap_analyze is not read-only", async () => {
   }
 });
 
-test("devmap_overview returns project facts, features, and snapshot freshness", async () => {
+test("devmap_overview returns project facts, operations, and snapshot freshness", async () => {
   const projectRoot = await projectFromFixture(nextFixture);
   const { client, close } = await connect(projectRoot);
 
@@ -116,7 +115,8 @@ test("devmap_overview returns project facts, features, and snapshot freshness", 
     const { isError, data } = await callTool(client, "devmap_overview");
     assert.equal(isError, false);
     assert.equal(data.project.framework, "nextjs");
-    assert.ok(data.features.length > 0);
+    assert.equal("features" in data, false);
+    assert.equal("flows" in data, false);
     assert.ok(data.stats.totalFiles > 0);
     assert.equal(typeof data.snapshot.generatedAt, "string");
     assert.equal(data.snapshot.stale, false);
@@ -154,7 +154,7 @@ test("devmap_trace and devmap_data answer in text with snapshot freshness", asyn
   }
 });
 
-test("devmap_map and devmap_flow are silent and never write .devmap artifacts", async () => {
+test("devmap_map is silent and never write .devmap artifacts", async () => {
   const projectRoot = await projectFromFixture(nextFixture);
   const { client, close } = await connect(projectRoot);
 
@@ -167,14 +167,6 @@ test("devmap_map and devmap_flow are silent and never write .devmap artifacts", 
 
     const withMermaid = await callTool(client, "devmap_map", { includeMermaid: true });
     assert.match(withMermaid.data.mermaid, /graph/);
-
-    const flows = await callTool(client, "devmap_flow");
-    assert.equal(flows.isError, false);
-    assert.ok(flows.data.flows.length > 0);
-    assert.ok(flows.data.flows.every((flow: { markdown: string }) => !/How it works/.test(flow.markdown)));
-
-    const one = await callTool(client, "devmap_flow", { target: flows.data.flows[0].name });
-    assert.equal(one.data.flows.length, 1);
 
     const { readdir } = await import("node:fs/promises");
     const entries = await readdir(join(projectRoot, ".devmap"));
@@ -239,14 +231,16 @@ test("devmap_impact reports dependents of a hub file and accepts path suffixes",
   }
 });
 
-test("devmap_find ranks features, files and routes and rejects empty queries", async () => {
+test("devmap_find ranks operations, files and routes and rejects empty queries", async () => {
   const projectRoot = await projectFromFixture(nextFixture);
   const { client, close } = await connect(projectRoot);
 
   try {
-    const found = await callTool(client, "devmap_find", { query: "auth" });
+    const found = await callTool(client, "devmap_find", { query: "session" });
     assert.equal(found.isError, false);
     assert.ok(found.data.hits.length > 0);
+    assert.ok(found.data.hits.some((hit: { type: string }) => hit.type === "operation"));
+    assert.ok(found.data.hits.every((hit: { type: string }) => hit.type !== "feature"));
     const scores = found.data.hits.map((hit: { score: number }) => hit.score);
     assert.deepEqual([...scores].sort((a, b) => b - a), scores);
 
@@ -264,7 +258,7 @@ test("tools return a structured, actionable error when there is no snapshot", as
   const { client, close } = await connect(projectRoot);
 
   try {
-    for (const name of ["devmap_overview", "devmap_trace", "devmap_data", "devmap_map", "devmap_flow", "devmap_routes"]) {
+    for (const name of ["devmap_overview", "devmap_trace", "devmap_data", "devmap_map", "devmap_routes"]) {
       const { isError, data } = await callTool(client, name);
       assert.equal(isError, true, name);
       assert.match(data.error, /No DevMap snapshot/);
@@ -307,7 +301,7 @@ test("results flag a stale snapshot after the project changes", async () => {
   }
 });
 
-test("resources expose the snapshot, DEVMAP.md, and per-feature maps", async () => {
+test("resources expose the snapshot, DEVMAP.md, and per-area files", async () => {
   const projectRoot = await projectFromFixture(nextFixture, true);
   await writeFile(join(projectRoot, "DEVMAP.md"), "# DEVMAP\nhello\n");
   const { client, close } = await connect(projectRoot);
@@ -317,8 +311,9 @@ test("resources expose the snapshot, DEVMAP.md, and per-feature maps", async () 
     const uris = resources.map((resource) => resource.uri);
     assert.ok(uris.includes("devmap://snapshot"));
     assert.ok(uris.includes("devmap://devmap-md"));
-    const featureUris = uris.filter((uri) => uri.startsWith("devmap://feature/"));
-    assert.ok(featureUris.length > 0, "expected per-feature resources");
+    const areaUris = uris.filter((uri) => uri.startsWith("devmap://area/"));
+    assert.ok(areaUris.length > 0, "expected per-area resources");
+    assert.ok(!uris.some((uri) => uri.startsWith("devmap://feature/")));
 
     const snapshot = await client.readResource({ uri: "devmap://snapshot" });
     assert.equal(JSON.parse((snapshot.contents[0] as { text: string }).text).project.framework, "nextjs");
@@ -326,21 +321,21 @@ test("resources expose the snapshot, DEVMAP.md, and per-feature maps", async () 
     const doc = await client.readResource({ uri: "devmap://devmap-md" });
     assert.match((doc.contents[0] as { text: string }).text, /hello/);
 
-    const feature = await client.readResource({ uri: featureUris[0]! });
-    assert.ok(JSON.parse((feature.contents[0] as { text: string }).text));
+    const area = await client.readResource({ uri: areaUris[0]! });
+    assert.match((area.contents[0] as { text: string }).text, /^- /m);
   } finally {
     await close();
     await rm(projectRoot, { recursive: true, force: true });
   }
 });
 
-test("feature resource rejects path traversal ids", async () => {
+test("area resource rejects path traversal ids", async () => {
   const projectRoot = await projectFromFixture(nextFixture, true);
   const { client, close } = await connect(projectRoot);
 
   try {
-    await assert.rejects(() => client.readResource({ uri: "devmap://feature/..%2F..%2Fsnapshot" }));
-    await assert.rejects(() => client.readResource({ uri: "devmap://feature/nope" }));
+    await assert.rejects(() => client.readResource({ uri: "devmap://area/..%2F..%2Fsnapshot" }));
+    await assert.rejects(() => client.readResource({ uri: "devmap://area/nope" }));
   } finally {
     await close();
     await rm(projectRoot, { recursive: true, force: true });
@@ -424,14 +419,14 @@ test("devmap mcp over stdio keeps stdout protocol-clean and answers real request
 
     await client.connect(transport);
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 9);
+    assert.equal(tools.length, 8);
 
     const overview = await callTool(client, "devmap_overview");
     assert.equal(overview.isError, false);
     assert.equal(overview.data.project.framework, "nextjs");
 
-    const flow = await callTool(client, "devmap_flow");
-    assert.equal(flow.isError, false);
+    const routes = await callTool(client, "devmap_routes");
+    assert.equal(routes.isError, false);
 
     assert.deepEqual(errors, []);
   } finally {

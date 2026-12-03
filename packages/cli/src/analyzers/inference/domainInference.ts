@@ -1,6 +1,5 @@
 import type { EntityGraph } from "../analysis/index.js";
 import type { CapabilityInfo, CapabilityKind } from "../detectors/index.js";
-import type { FeatureInfo } from "../features/index.js";
 import { classifyOwnershipTopology, type OwnershipPattern } from "./ownershipTopology.js";
 import { createHash } from "node:crypto";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
@@ -12,25 +11,17 @@ export type DomainInferenceResult = {
   domain: string;
   /** Human-readable summary of what the project does */
   summary: string;
-  /** Domain-specific features the model inferred; not drawn from a fixed list. */
-  domainFeatures: DomainFeature[];
   confidence: number; // 0.0 - 1.0
   model: string;
   /** Total tokens used, for cost monitoring. */
   tokensUsed: number;
 };
 
-export type DomainFeature = {
-  name: string;
-  purpose: string;
-  relatedEntities: string[];
-};
-
 export type DomainInferenceInput = {
   entityNames: string[];
   relations: Array<{ from: string; to: string; kind: string }>;
   capabilities: string[];        // capability kinds only, to save tokens
-  technicalFeatures: string[];   // feature names only
+  areas: string[];               // area names of the operation map
   routeCount: number;
   framework: string;
   ownershipPattern: OwnershipPattern;
@@ -39,7 +30,7 @@ export type DomainInferenceInput = {
 };
 
 // Results are cached in .devmap/domain-cache.json keyed by a hash of the input, so
-// `devmap analyze` returns the same feature names on every run until the input changes.
+// `devmap analyze` returns the same domain on every run until the input changes.
 type DomainInferenceCache = {
   inputHash: string;
   result: DomainInferenceResult;
@@ -48,13 +39,13 @@ type DomainInferenceCache = {
 
 function hashDomainInput(input: DomainInferenceInput): string {
   const stable = JSON.stringify({
-    v: 3,
+    v: 4,
     entityNames: [...input.entityNames].sort(),
     relations: [...input.relations]
       .map((r) => `${r.from}:${r.kind}:${r.to}`)
       .sort(),
     capabilities: [...input.capabilities].sort(),
-    technicalFeatures: [...input.technicalFeatures].sort(),
+    areas: [...input.areas].sort(),
     routeCount: input.routeCount,
     framework: input.framework,
     ownershipPattern: input.ownershipPattern,
@@ -151,7 +142,7 @@ function buildDomainInferencePrompt(input: DomainInferenceInput): string {
     entities: input.entityNames,
     relations: input.relations.map((r) => `${r.from} ${r.kind} ${r.to}`),
     capabilities: input.capabilities,
-    technicalFeatures: input.technicalFeatures,
+    areas: input.areas,
     routeCount: input.routeCount,
     ownershipPattern: input.ownershipPattern,
     crossUserFields: input.crossUserFields,
@@ -166,51 +157,23 @@ Respond with ONLY a JSON object (no markdown, no explanation):
 {
   "domain": "short domain name, e.g. Code Snippet Manager",
   "summary": "1-2 sentences describing what this project does",
-  "confidence": 0.0-1.0,
-  "domainFeatures": [
-    {
-      "name": "Feature Name",
-      "purpose": "What this feature does",
-      "relatedEntities": ["Entity1", "Entity2"]
-    }
-  ]
+  "confidence": 0.0-1.0
 }
 
 Rules:
-- domainFeatures: up to 6 features specific to this domain, not generic technical features. Use an empty array when the metadata does not support any
-- Every relatedEntities value must be copied from the entities list above
-- Do not include Authentication, Database, or other infrastructure as domainFeatures
 - Base everything on the metadata provided, not assumptions
 - Entity names alone (e.g. 'Message', 'Room', 'User') are NOT reliable signals of application domain. The same entity name can represent a chat message, an activity log, a personal note, or a comment — depending on ownership pattern, not naming. Use ownershipPattern and absentCapabilities as primary evidence: single_user_isolated strongly suggests a personal/private tool (notes, journal, tracker), not a multi-user communication platform. Only conclude 'chat' or 'messaging' domain if ownershipPattern is shared_access or direct_messaging, or detectedCapabilities includes collaboration/social/real-time.`;
 }
 
-const domainFeatureSchema = z.object({
-  name: z.string().trim().min(1).max(80),
-  purpose: z.string().trim().min(1).max(300),
-  relatedEntities: z.union([
-    z.array(z.string()),
-    z.string().transform((value) => [value])
-  ])
-});
-
 const domainResultSchema = z.object({
   domain: z.string().trim().min(1).max(80),
   summary: z.string().trim().min(1).max(500),
-  confidence: z.number().optional(),
-  domainFeatures: z.array(z.unknown()).optional()
+  confidence: z.number().optional()
 });
-
-// Every app has these; a feature that only touches them is not specific to the domain.
-const GENERIC_ENTITIES = new Set([
-  "user", "users", "account", "accounts", "session", "sessions", "verificationtoken",
-  "verification", "token", "role", "roles", "permission", "permissions", "profile"
-]);
 
 /**
  * Single gate for everything the model (or a stale cache file) hands back.
- * Wrong types are rejected instead of crashing later, and a domain feature only
- * survives with entities that really exist in the static analysis, because an
- * AI feature has no files of its own to be grounded in.
+ * Wrong types are rejected instead of crashing later.
  */
 function sanitizeDomainResult(
   value: unknown,
@@ -219,32 +182,9 @@ function sanitizeDomainResult(
   const parsed = domainResultSchema.safeParse(value);
   if (!parsed.success) return null;
 
-  const knownEntities = new Map(input.entityNames.map((name) => [name.toLowerCase(), name]));
-  const domainFeatures: DomainFeature[] = [];
-
-  for (const candidate of parsed.data.domainFeatures ?? []) {
-    const feature = domainFeatureSchema.safeParse(candidate);
-    if (!feature.success) continue;
-
-    const relatedEntities = [...new Set(
-      feature.data.relatedEntities
-        .map((name) => knownEntities.get(name.trim().toLowerCase()))
-        .filter((name): name is string => name !== undefined)
-    )];
-    if (!relatedEntities.some((name) => !GENERIC_ENTITIES.has(name.toLowerCase()))) continue;
-
-    domainFeatures.push({
-      name: feature.data.name,
-      purpose: feature.data.purpose,
-      relatedEntities
-    });
-    if (domainFeatures.length === 6) break;
-  }
-
   return {
     domain: parsed.data.domain,
     summary: parsed.data.summary,
-    domainFeatures,
     confidence: Math.min(1, Math.max(0, parsed.data.confidence ?? 0)),
     model: "unknown",
     tokensUsed: 0
@@ -269,27 +209,6 @@ function parseDomainInferenceResponse(
   }
 }
 
-export function domainFeaturesToFeatureInfo(
-  domainFeatures: DomainFeature[]
-): FeatureInfo[] {
-  return domainFeatures.map((df) => ({
-    name: df.name,
-    purpose: df.purpose,
-    files: [],
-    entryPoints: [],
-    businessFlow: [],
-    // Entities go into searchTerms so the similarity engine can match an AI feature to a
-    // static one: relatedEntities ["Plan", "Subscription"] overlaps the searchTerms of
-    // "Plan Management" and merges instead of duplicating it.
-    searchTerms: [
-      ...df.relatedEntities.map((e) => e.toLowerCase()),
-      ...df.name.toLowerCase().split(/\s+/).filter(Boolean)
-    ].filter((v, i, arr) => arr.indexOf(v) === i).slice(0, 12),
-    confidence: "medium" as const, // AI-inferred is never high
-    evidence: []
-  }));
-}
-
 const ALL_CAPABILITY_KINDS: CapabilityKind[] = [
   "crud", "sharing", "collaboration", "discovery", "publishing",
   "social", "file-management", "real-time", "search", "reporting",
@@ -298,7 +217,7 @@ const ALL_CAPABILITY_KINDS: CapabilityKind[] = [
 export function buildDomainInferenceInput(
   entityGraph: EntityGraph,
   capabilities: CapabilityInfo[],
-  features: FeatureInfo[],
+  areas: string[],
   framework: string,
   routeCount: number
 ): DomainInferenceInput {
@@ -314,10 +233,7 @@ export function buildDomainInferenceInput(
     entityNames: entityGraph.entityNames.slice(0, 15),
     relations: entityGraph.relations.slice(0, 10),
     capabilities: [...detectedKinds],
-    technicalFeatures: features
-      .filter((f) => f.confidence === "high" || f.confidence === "medium")
-      .map((f) => f.name)
-      .slice(0, 10),
+    areas: areas.slice(0, 15),
     framework,
     routeCount,
     ownershipPattern: ownershipResult.pattern,

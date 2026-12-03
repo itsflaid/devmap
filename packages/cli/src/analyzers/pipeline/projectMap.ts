@@ -24,16 +24,6 @@ import {
   type DependencyGraphDiagnostics,
 } from "../graph/index.js";
 import {
-  authenticationFilePriority,
-  detectAuthenticationSemanticRole,
-  detectFeatures,
-  featureFilePriority,
-  orderAuthenticationFiles,
-  mergeDomainFeatures,
-  classifyFileTier,
-  type FeatureInfo,
-} from "../features/index.js";
-import {
   scanFiles,
   MAX_READ_BYTES,
   parseJsonText,
@@ -47,7 +37,6 @@ import {
   inferDomain,
   buildDomainInferenceInput,
   classifyOwnershipTopology,
-  domainFeaturesToFeatureInfo,
   groundDomain,
   type DomainInferenceResult,
   type OwnershipPattern,
@@ -55,7 +44,8 @@ import {
 import { buildOperationMap, type OperationMap } from "../operations/index.js";
 import { compareText } from "../../utils/compare.js";
 
-export const SNAPSHOT_SCHEMA_VERSION = "1";
+/** 2: no `features`, `flows` or `featureRefs`; `changeImpact.impacts` lists operation ids. */
+export const SNAPSHOT_SCHEMA_VERSION = "2";
 
 export type FileScope =
   | "api"
@@ -67,20 +57,6 @@ export type FileScope =
   | "test"
   | "docs"
   | "unknown";
-
-export type FlowInfo = {
-  name: string;
-  purpose: string;
-  type: "architecture" | "feature" | "request" | "data" | "dependency";
-  entryPoint?: string;
-  steps: Array<{
-    label: string;
-    file?: string;
-    purpose?: string;
-  }>;
-  mermaid?: string;
-  confidence: "high" | "medium" | "low";
-};
 
 export type FileIndexEntry = {
   analyzer: string;
@@ -99,7 +75,6 @@ export type FileIndexEntry = {
   lines: number;
   purpose?: string;
   scope: FileScope;
-  featureRefs: string[];
   searchTerms: string[];
   importance: number;
 };
@@ -109,7 +84,7 @@ export type ProjectMap = {
   generatedAt: string;
   agentInstructions: {
     navigationPolicy: "index-first";
-    defaultMode: "operation-map-first" | "feature-map-first";
+    defaultMode: "operation-map-first" | "file-index-first";
     maxInitialFiles: number;
     missingSnapshotAction: "run-devmap-analyze";
     staleSnapshotAction: "run-devmap-analyze-fresh";
@@ -138,7 +113,6 @@ export type ProjectMap = {
   operations?: OperationMap;
   externalServices: string[];
   database?: DatabaseInfo;
-  features: FeatureInfo[];
   entityGraph?: EntityGraph;
   capabilities?: CapabilityInfo[];
   /** AI-inferred domain; present only when inference succeeded and was grounded. */
@@ -148,21 +122,17 @@ export type ProjectMap = {
     pattern: OwnershipPattern;
     crossUserFields: string[];
   };
-  flows: FlowInfo[];
   onboarding: {
     recommendedPath: string[];
   };
   changeImpact: Record<string, {
+    /** Operations whose handler lives in the file. */
     impacts: string[];
     dependents: string[];
   }>;
   warnings?: string[];
   /** Structured diagnostics from the analysis pipeline. */
   diagnostics?: DependencyGraphDiagnostics;
-  featureDiagnostics?: {
-    mergeDecisions: Array<{ candidateIds: [string, string]; outcome: string; anchors: Array<{ type: string; value: string }> }>;
-    rejectedCandidateIds: string[];
-  };
   dependencies: Record<string, string[]>;
   /** Resolved file-to-file imports (project-relative paths); `dependencies` holds package.json npm names. */
   fileGraph: Record<string, string[]>;
@@ -215,21 +185,10 @@ export async function createProjectMap(
     const database = detectDatabase(files);
     activeSpinner.succeed("Dependencies mapped");
 
-    activeSpinner = output.spinner("Extracting entities & features");
+    activeSpinner = output.spinner("Extracting entities");
     const entityGraph = extractEntities(files, routes);
 
     const capabilities = detectCapabilities(routes, entityGraph);
-
-    const featureResult = detectFeatures(files, analyses, routes, database, entityGraph, capabilities, graph);
-    const features = attachFeatureEntryPoints(
-      featureResult.features,
-      routes,
-      entryPoints,
-      graph,
-      analyses,
-      new Set(featureResult.nameOnlyFeatures)
-    );
-    activeSpinner.succeed(`Detected ${features.length} features`);
 
     activeSpinner = output.spinner("Mapping operations");
     let operations: OperationMap | undefined;
@@ -251,15 +210,16 @@ export async function createProjectMap(
       activeSpinner.succeed("Operation map skipped");
     }
 
-    // Domain inference sends structured metadata only; if it fails or is absent the static features stay complete.
+    // Domain inference sends structured metadata only; if it fails or is absent the static map stays complete.
     let domain: DomainInferenceResult | undefined;
     const domainWarnings: string[] = [];
+    const areaNames = [...new Set((operations?.operations ?? []).map((operation) => operation.area ?? "").filter(Boolean))];
     if (callAI) {
       activeSpinner = output.spinner("Inferring domain with AI");
       const inferenceInput = buildDomainInferenceInput(
         entityGraph,
         capabilities,
-        features,
+        areaNames,
         framework,
         routes.length
       );
@@ -268,28 +228,17 @@ export async function createProjectMap(
         ? groundDomain(result, {
           projectName: project.name,
           entityNames: entityGraph.entityNames,
-          featureNames: features.map((feature) => feature.name),
+          areaNames,
           routePaths: routes.map((route) => route.path),
           capabilityKinds: capabilities.map((capability) => capability.kind)
         })
         : undefined;
       if (result && grounding && !grounding.grounded) {
         domainWarnings.push(
-          `AI domain "${result.domain}" was ignored: no entity, route or feature in the project supports it.`
+          `AI domain "${result.domain}" was ignored: no entity, route or area in the project supports it.`
         );
       } else if (result) {
-        // Merged by similarity, not name equality, so "Customizable Plans" does not duplicate an
-        // existing "Plan Management"; the first-seen name is kept. The merge runs on a copy so AI
-        // output cannot abort the analysis or leave the static feature list half-updated.
-        try {
-          const merged = [...features];
-          mergeDomainFeatures(merged, domainFeaturesToFeatureInfo(result.domainFeatures));
-          merged.sort((a, b) => compareText(a.name, b.name));
-          features.splice(0, features.length, ...merged);
-          domain = result;
-        } catch {
-          domain = undefined;
-        }
+        domain = result;
       }
       activeSpinner.succeed(
         domain ? `Domain inferred: ${domain.domain}`
@@ -308,12 +257,10 @@ export async function createProjectMap(
         graph[file.path] ?? [],
         references,
         entryPoints,
-        criticalFiles,
-        features
+        criticalFiles
       )
     ]));
 
-    const flows = generateMinimalFlows(features, fileIndex, routes, graph);
     activeSpinner.succeed("Project index built");
 
     return {
@@ -336,27 +283,22 @@ export async function createProjectMap(
       ...(operations ? { operations } : {}),
       externalServices: detectExternalServices(files),
       ...(database ? { database } : {}),
-      features,
       ...(entityGraph.source !== "empty" ? { entityGraph } : {}),
       ...(capabilities.length > 0 ? { capabilities } : {}),
       ...(domain ? { domain } : {}),
       ...(entityGraph.source !== "empty" ? { ownership: ownershipOf(entityGraph) } : {}),
-      flows,
       onboarding: {
         recommendedPath: buildOnboardingPath(files, entryPoints, criticalFiles, fileIndex)
       },
-      changeImpact: buildChangeImpact(fileIndex, features, flows, graph),
+      changeImpact: buildChangeImpact(fileIndex, operations, graph),
       warnings: [
-        ...detectAnalysisWarnings(files, entryPoints, criticalFiles, features),
+        ...detectAnalysisWarnings(files, entryPoints, criticalFiles),
         ...detectCoverageWarnings(files, allFrameworks(project), routes),
         ...operationWarnings,
         ...domainWarnings
       ],
       ...(graphDiagnostics.unresolvedAliases.length > 0 || graphDiagnostics.parserFallbacks.length > 0
         ? { diagnostics: graphDiagnostics }
-        : {}),
-      ...(featureResult.mergeDecisions.length > 0 || featureResult.rejectedCandidateIds.length > 0
-        ? { featureDiagnostics: { mergeDecisions: featureResult.mergeDecisions, rejectedCandidateIds: featureResult.rejectedCandidateIds } }
         : {}),
       dependencies: readPackageDependencies(files),
       fileGraph: graph,
@@ -376,13 +318,13 @@ function ownershipOf(entityGraph: EntityGraph): NonNullable<ProjectMap["ownershi
 function createAgentInstructions(hasOperations: boolean): ProjectMap["agentInstructions"] {
   return {
     navigationPolicy: "index-first",
-    defaultMode: hasOperations ? "operation-map-first" : "feature-map-first",
+    defaultMode: hasOperations ? "operation-map-first" : "file-index-first",
     maxInitialFiles: 3,
     missingSnapshotAction: "run-devmap-analyze",
     staleSnapshotAction: "run-devmap-analyze-fresh",
     fallbackRule: hasOperations
-      ? "Ask the operation map first (devmap trace, devmap data), then index.json and feature maps. Read snapshot.json only when those are insufficient; inspect extra source only when exact implementation is required."
-      : "Read snapshot.json only when index.json and feature maps are insufficient; inspect extra source only when exact implementation is required."
+      ? "Ask the operation map first (devmap trace, devmap data), then index.json and the area files. Read snapshot.json only when those are insufficient; inspect extra source only when exact implementation is required."
+      : "Read snapshot.json only when index.json is insufficient; inspect extra source only when exact implementation is required."
   };
 }
 
@@ -416,7 +358,7 @@ function rankCriticalFiles(
     .filter((file) =>
       isArchitectureSource(file.path) && /\.[cm]?[jt]sx?$|\.prisma$|\.vue$|\.svelte$|\.astro$/.test(file.path)
     )
-    .filter((file) => classifyFileTier(file.path) !== "excluded")
+    .filter((file) => !isExcludedFromRanking(file.path))
     .map((file) => {
       const referencedBy = references[file.path] ?? 0;
       const reasons: string[] = [];
@@ -444,12 +386,6 @@ function rankCriticalFiles(
       if (/(^|\/)(auth|session|db|database|middleware|schema|config)([./-]|$)/i.test(file.path)) {
         score += 3;
         reasons.push(REASON_TAGS.CORE_PROJECT_CONCERN);
-      }
-
-      const semanticBonus = calculateCriticalSemanticBonus(file, analyses[file.path]);
-      if (semanticBonus > 0) {
-        score += semanticBonus;
-        reasons.push(REASON_TAGS.SEMANTIC_FEATURE_ANCHOR);
       }
 
       if (/(^|\/)(page|layout|route|server|app|main|index)\.[cm]?[jt]sx?$/.test(file.path)) {
@@ -509,29 +445,23 @@ function createFileIndexEntry(
   imports: string[],
   references: Record<string, number>,
   entryPoints: string[],
-  criticalFiles: ProjectMap["criticalFiles"],
-  features: FeatureInfo[]
+  criticalFiles: ProjectMap["criticalFiles"]
 ): FileIndexEntry {
   const topFunctions = analysis.topFunctions;
   const exportedSymbols = analysis.exports;
   const scope = classifyFileScope(file, exportedSymbols, imports);
-  const featureRefs = features
-    .filter((feature) => feature.files.includes(file.path) || feature.evidence.includes(file.path))
-    .map((feature) => feature.name)
-    .sort();
   const criticalFile = criticalFiles.find((item) => item.path === file.path);
   const importance = calculateImportance(
     file.path,
     references[file.path] ?? 0,
     entryPoints.includes(file.path),
     criticalFile?.score ?? 0,
-    featureRefs,
     scope,
     exportedSymbols,
     topFunctions
   );
-  const searchTerms = buildFileSearchTerms(file.path, scope, exportedSymbols, topFunctions, featureRefs);
-  const purpose = inferFilePurpose(file.path, scope, featureRefs);
+  const searchTerms = buildFileSearchTerms(file.path, scope, exportedSymbols, topFunctions);
+  const purpose = inferFilePurpose(file.path, scope);
 
   return {
     analyzer: analysis.analyzer,
@@ -544,7 +474,6 @@ function createFileIndexEntry(
     lines: file.lines,
     ...(purpose ? { purpose } : {}),
     scope,
-    featureRefs,
     searchTerms,
     importance
   };
@@ -585,62 +514,22 @@ function calculateImportance(
   referencedBy: number,
   isEntryPoint: boolean,
   criticalScore: number,
-  featureRefs: string[],
   scope: FileScope,
   exportedSymbols: string[],
   topFunctions: FileIndexEntry["topFunctions"]
 ): number {
-  let importance = referencedBy * 10 + criticalScore * 5 + featureRefs.length * 8;
+  let importance = referencedBy * 10 + criticalScore * 5;
 
   if (isEntryPoint) importance += 20;
   if (/(^|\/)(index|main|app|server|layout|page|route)\./.test(path)) importance += 5;
-  if (scope !== "test" && scope !== "docs") {
-    importance += calculateSemanticImportanceBonus(path, exportedSymbols, topFunctions, featureRefs);
-  }
-
   return Math.min(100, importance);
-}
-
-function calculateSemanticImportanceBonus(
-  path: string,
-  exportedSymbols: string[],
-  topFunctions: FileIndexEntry["topFunctions"],
-  featureRefs: string[]
-): number {
-  const role = detectAuthenticationSemanticRole(
-    path,
-    [...exportedSymbols, ...topFunctions.map((item) => item.name)],
-    []
-  );
-  if (role === "auth-config") return 70;
-  if (role === "guard") return 60;
-  if (role === "provider") return 45;
-  if (role === "consumer") return 35;
-  if (isFeatureConfigFile(path, featureRefs)) return 30;
-  return featureRefs.length > 0 ? 20 : 0;
-}
-
-function calculateCriticalSemanticBonus(file: ScannedFile, analysis: FileAnalysis): number {
-  const role = detectAuthenticationSemanticRole(
-    file.path,
-    [...analysis.exports, ...analysis.symbols.map((item) => item.name)],
-    analysis.imports,
-    file.content
-  );
-
-  if (role === "auth-config") return 50;
-  if (role === "guard") return 40;
-  if (role === "provider") return 35;
-  if (role === "consumer") return 25;
-  return 0;
 }
 
 function buildFileSearchTerms(
   path: string,
   scope: FileScope,
   exportedSymbols: string[],
-  topFunctions: FileIndexEntry["topFunctions"],
-  featureRefs: string[]
+  topFunctions: FileIndexEntry["topFunctions"]
 ): string[] {
   const terms = new Set<string>();
 
@@ -664,12 +553,6 @@ function buildFileSearchTerms(
     }
   }
 
-  for (const feature of featureRefs) {
-    for (const part of splitSearchTerms(feature)) {
-      terms.add(part);
-    }
-  }
-
   return [...terms]
     .filter((term) => term.length > 1 && !isVagueSearchTerm(term))
     .slice(0, 12);
@@ -677,8 +560,7 @@ function buildFileSearchTerms(
 
 function inferFilePurpose(
   path: string,
-  scope: FileScope,
-  featureRefs: string[]
+  scope: FileScope
 ): string | undefined {
   if (scope === "docs" || scope === "test") {
     return undefined;
@@ -690,17 +572,13 @@ function inferFilePurpose(
     return `${path} ${knownPurpose}`;
   }
 
-  if (scope === "unknown" && featureRefs.length === 0) {
+  if (scope === "unknown") {
     return undefined;
   }
 
   const fileName = path.split("/").at(-1)?.replace(/\.[^.]+$/, "") ?? "file";
   const responsibility = splitSearchTerms(fileName).join(" ") || fileName.toLowerCase();
-  const featureText = featureRefs.length > 0
-    ? ` for ${featureRefs.slice(0, 2).join(" and ")}`
-    : "";
-  const scopeText = scope === "unknown" ? "project" : scope;
-  return `${path} implements ${responsibility} ${scopeText} responsibilities${featureText}.`;
+  return `${path} implements ${responsibility} ${scope} responsibilities.`;
 }
 
 function inferKnownFilePurpose(path: string): string | undefined {
@@ -713,11 +591,8 @@ function inferKnownFilePurpose(path: string): string | undefined {
   if (/\/ai\/openrouter\.[cm]?[jt]s$/.test(path)) {
     return "implements OpenRouter requests, model selection, streaming, and provider-specific errors.";
   }
-  if (/\/ai\/contextbuilder\.[cm]?[jt]s$/.test(path)) {
-    return "selects and bounds repository context before an AI request.";
-  }
   if (/\/ai\/prompts\.[cm]?[jt]s$/.test(path)) {
-    return "constructs grounded prompts from snapshot and retrieval context.";
+    return "constructs grounded prompts from snapshot data.";
   }
   if (/\/ai\/completion\.[cm]?[jt]s$/.test(path)) {
     return "coordinates streaming and non-streaming AI completion output.";
@@ -726,371 +601,6 @@ function inferKnownFilePurpose(path: string): string | undefined {
     return "defines shared type contracts used by neighboring modules.";
   }
   return undefined;
-}
-
-function isFeatureConfigFile(path: string, featureRefs: string[]): boolean {
-  return featureRefs.length > 0
-    && /(^|\/)src\/(lib|utils)\/(config|constants)\.[cm]?[jt]sx?$/.test(path.toLowerCase());
-}
-
-function attachFeatureEntryPoints(
-  features: FeatureInfo[],
-  routes: RouteInfo[],
-  entryPoints: string[],
-  graph: Record<string, string[]>,
-  analyses?: Record<string, FileAnalysis>,
-  nameOnlyFeatures: ReadonlySet<string> = new Set()
-): FeatureInfo[] {
-  return features.map((feature) => {
-    const relatedRouteEntries = routes
-      .filter((route) => feature.files.includes(route.file))
-      .map((route) => route.file);
-    // Closest to the root first, tooling folders such as scripts/ last:
-    // `room/[id]/page.tsx` leads `room/[id]/info/page.tsx`, and no script leads anything.
-    const relatedEntries = [...new Set([
-      ...feature.files.filter((file) => entryPoints.includes(file)),
-      ...relatedRouteEntries
-    ])].sort((left, right) =>
-      Number(isToolingPath(left)) - Number(isToolingPath(right))
-      || left.split("/").length - right.split("/").length
-      || compareText(left, right)
-    );
-    const orderedFiles = feature.name === "Authentication"
-      ? orderAuthenticationFiles(feature.files)
-      : feature.files;
-    const entryPoint = chooseFeatureEntryPoint(feature.name, orderedFiles, relatedEntries, routes, graph);
-    const businessFlow = buildFeatureBusinessFlow(feature.name, entryPoint, graph, orderedFiles);
-    // A word in a file name is a hint; only a route served from the feature's files,
-    // or an imported package, turns it into evidence. An entry point is no proof: any file
-    // that nothing imports is one.
-    const hintOnly = nameOnlyFeatures.has(feature.name) && relatedRouteEntries.length === 0;
-    const hasHighQualityEvidence = analyses
-      ? feature.evidence.some((path) => analyses[path]?.confidence === "high")
-      : false;
-
-    return {
-      ...feature,
-      files: orderedFiles,
-      ...(entryPoint ? { entryPoint } : {}),
-      entryPoints: relatedEntries,
-      businessFlow,
-      confidence: hintOnly
-        ? (feature.confidence === "low" ? "low" : "medium")
-        : hasHighQualityEvidence && (feature.files.length >= 2 || relatedEntries.length > 0)
-          ? "high"
-          : feature.confidence
-    };
-  });
-}
-
-function chooseFeatureEntryPoint(
-  featureName: string,
-  files: string[],
-  relatedEntries: string[],
-  routes: RouteInfo[],
-  graph: Record<string, string[]>
-): string | undefined {
-  if (featureName === "Authentication") {
-    const apiEntry = relatedEntries.find((file) => /(^|\/)api\//.test(file));
-    if (apiEntry) {
-      return apiEntry;
-    }
-
-    const authConfig = files.find((file) => authenticationFilePriority(file) === 20);
-    if (authConfig) {
-      return authConfig;
-    }
-  }
-
-  if (relatedEntries.length > 0) {
-    return relatedEntries[0];
-  }
-
-  const route = routes.find((candidate) =>
-    files.includes(candidate.file)
-    || (graph[candidate.file] ?? []).some((dependency) => files.includes(dependency))
-  );
-
-  if (route) {
-    return route.file;
-  }
-
-  if (featureName === "Documentation" && files.length > 1) {
-    const sorted = [...files].sort((a, b) =>
-      featureFilePriority(featureName, a) - featureFilePriority(featureName, b)
-      || compareText(a, b)
-    );
-    return sorted[0];
-  }
-
-  return files.find((file) => !isToolingPath(file)) ?? files[0];
-}
-
-/** Build, release and maintenance scripts: evidence for a feature, never its entry. */
-function isToolingPath(path: string): boolean {
-  return /(^|\/)(scripts?|tools?|bin|\.?config)\//.test(path.toLowerCase());
-}
-
-function buildFeatureBusinessFlow(
-  featureName: string,
-  entryPoint: string | undefined,
-  graph: Record<string, string[]>,
-  featureFiles: string[]
-): string[] {
-  const structuralFlow = buildStructuralFeatureFlow(featureName, Object.keys(graph));
-  if (structuralFlow.length >= 3) {
-    return structuralFlow;
-  }
-
-  if (featureName === "Authentication" && featureFiles.length > 0) {
-    const orderedFiles = entryPoint
-      ? [entryPoint, ...featureFiles.filter((file) => file !== entryPoint)]
-      : featureFiles;
-
-    return orderedFiles.slice(0, 8).map((file) =>
-      file === entryPoint && /(^|\/)api\//.test(file)
-        ? `Start at ${file}.`
-        : describeAuthenticationFlowStep(file, graph[file] ?? [])
-    );
-  }
-
-  if (!entryPoint) {
-    return [`Identify files related to ${featureName}.`];
-  }
-
-  const chain = collectFlowFiles(entryPoint, graph);
-  const steps = [`Start at ${entryPoint}.`];
-
-  for (const file of chain.slice(1, 4)) {
-    steps.push(`Follow dependency ${file}.`);
-  }
-
-  return steps;
-}
-
-/**
- * Flow steps for a feature, derived from file-path conventions (middleware, routes, services,
- * repositories, ...) so they work for any project. A step is dropped when no file matches it.
- */
-function buildStructuralFeatureFlow(featureName: string, files: string[]): string[] {
-  const find = (...patterns: RegExp[]) =>
-    files.find((file) => patterns.some((p) => p.test(file.toLowerCase())));
-  const findAll = (...patterns: RegExp[]) =>
-    files.filter((file) => patterns.some((p) => p.test(file.toLowerCase())));
-
-  const steps: Array<[string, string | undefined]> = [];
-
-  if (featureName === "Authentication") {
-    steps.push(
-      ["Guard protected routes", find(/middleware\.[cm]?[jt]sx?$/, /proxy\.[cm]?[jt]sx?$/)],
-      ["Configure auth provider", find(/\/auth\.[cm]?[jt]sx?$/, /\/auth\/config/)],
-      ["Handle login", find(/login.*route\.[cm]?[jt]s$/, /\/api\/auth\/.*sign/)],
-      ["Handle registration", find(/register.*route\.[cm]?[jt]s$/, /\/api\/auth\/register/)],
-      ["Expose session context", find(/provider.*\.[cm]?[jt]sx?$/, /session.*provider/)],
-    );
-  }
-
-  else if (featureName === "API Layer") {
-    steps.push(
-      ["Receive and validate request", find(/\/(routes?|controllers?|handlers?)\//)],
-      ["Apply business logic", find(/\/(services?|usecases?|domain)\//)],
-      ["Access data layer", find(/\/(repositories?|lib\/prisma|lib\/db)/)],
-      ["Return response", find(/\/(routes?|controllers?|handlers?)\//)],
-    );
-  }
-
-  else if (featureName === "Service Layer") {
-    steps.push(
-      ["Entry via service interface", find(/\/(services?|usecases?)\//)],
-      ["Validate business rules", find(/\/(validators?|schemas?|dto)\//)],
-      ["Persist via data layer", find(/\/(repositories?|lib\/prisma|lib\/db)/)],
-    );
-  }
-
-  else if (featureName === "CLI Commands") {
-    steps.push(
-      ["Parse and dispatch command", find(/\/(src\/)?index\.[cm]?[jt]s$/, /\/bin\//)],
-      ["Execute command handler", find(/\/(commands?|cli)\//)],
-      ["Render output", find(/\/(output|reporter|formatter|render)\.[cm]?[jt]s$/)],
-    );
-  }
-
-  else if (featureName === "AI Integration") {
-    steps.push(
-      ["Build context", find(/\/(context|contextbuilder)\.[cm]?[jt]s$/)],
-      ["Construct prompt", find(/\/(prompt|prompts)\.[cm]?[jt]s$/)],
-      ["Call AI provider", findAll(/\/(openai|groq|openrouter|anthropic|gemini|provider)\.[cm]?[jt]s$/).join(" and ") || undefined],
-      ["Process completion", find(/\/(completion|response|stream)\.[cm]?[jt]s$/)],
-    );
-  }
-
-  // Any other feature is treated as CRUD on an entity named by the feature ("Snippet Management" -> "snippet").
-  else {
-    const entitySlug = featureName
-      .toLowerCase()
-      .replace(/\s+(management|system|module|feature)$/, "")
-      .split(/\s+/)
-      .map(escapeRegExpSource)
-      .join("[-_]?");
-
-    const entityPattern = new RegExp(`\\/${entitySlug}`, "i");
-
-    steps.push(
-      ["Handle API request", find(entityPattern, /\/(routes?|controllers?|api)\//i)],
-      ["Apply business logic", find(/\/(services?|usecases?|actions?)\//i)],
-      ["Access data", find(/\/(repositories?|lib\/prisma|lib\/db|db)\//i)],
-    );
-  }
-
-  return steps
-    .filter((step): step is [string, string] => Boolean(step[1]))
-    .map(([action, file]) => `${action} in ${file}.`);
-}
-
-function describeAuthenticationFlowStep(file: string, dependencies: string[]): string {
-  const normalized = file.toLowerCase();
-  const dependencyText = dependencies.length > 0
-    ? ` and connects to ${dependencies.slice(0, 2).join(", ")}`
-    : "";
-
-  if (/(^|\/)(src\/)?(proxy|middleware)\.[cm]?[jt]sx?$/.test(normalized)) {
-    return `Guard requests in ${file} by checking authentication state before protected routes${dependencyText}.`;
-  }
-  if (/(^|\/)(src\/)?auth\.[cm]?[jt]sx?$/.test(normalized)) {
-    return `Configure authentication in ${file}, including providers, session/JWT callbacks, and shared auth helpers${dependencyText}.`;
-  }
-  if (/register.*\/route\.[cm]?[jt]s$|\/api\/.*register/.test(normalized)) {
-    return `Handle registration in ${file}, validating new users before creating credentials${dependencyText}.`;
-  }
-  if (/login.*(page|form)\.[cm]?[jt]sx?$/.test(normalized)) {
-    return `Render login UI in ${file} and submit credentials to the auth provider${dependencyText}.`;
-  }
-  if (/register.*(page|form)\.[cm]?[jt]sx?$/.test(normalized)) {
-    return `Render registration UI in ${file} and collect account creation details${dependencyText}.`;
-  }
-  if (/providers?\.[cm]?[jt]sx?$/.test(normalized)) {
-    return `Expose session context in ${file} so client components can read authentication state${dependencyText}.`;
-  }
-  if (/(app-shell|layout)\.[cm]?[jt]sx?$/.test(normalized)) {
-    return `Consume session state in ${file} for authenticated layouts, user navigation, or sign-out behavior${dependencyText}.`;
-  }
-
-  return `Review authentication-related behavior in ${file}${dependencyText}.`;
-}
-
-function generateMinimalFlows(
-  features: FeatureInfo[],
-  fileIndex: Record<string, FileIndexEntry>,
-  routes: RouteInfo[],
-  graph: Record<string, string[]>
-): FlowInfo[] {
-  return [
-    ...generateFeatureFlows(features, fileIndex),
-    ...generateRequestFlows(routes, fileIndex, graph)
-  ];
-}
-
-const CONFIDENCE_RANK: Record<FeatureInfo["confidence"], number> = { low: 0, medium: 1, high: 2 };
-
-export function generateFeatureFlows(
-  features: FeatureInfo[],
-  fileIndex: Record<string, FileIndexEntry>,
-  options: { limit?: number; minConfidence?: "high" | "medium" } = {}
-): FlowInfo[] {
-  const limit = options.limit ?? 3;
-  const minimumRank = CONFIDENCE_RANK[options.minConfidence ?? "high"];
-
-  return features
-    .filter((feature) =>
-      CONFIDENCE_RANK[feature.confidence] >= minimumRank
-      && feature.businessFlow.length > 1
-      && !feature.businessFlow.some((step) => /^Identify files related to /i.test(step))
-    )
-    .slice(0, limit)
-    .map((feature) => {
-      const candidateFiles = [...new Set([
-        ...(feature.entryPoint ? [feature.entryPoint] : []),
-        ...feature.entryPoints,
-        ...feature.files
-      ])];
-      const steps = feature.businessFlow.slice(0, 6).map((label) => {
-        const file = candidateFiles.find((candidate) => label.includes(candidate));
-        return {
-          label,
-          ...(file ? { file, purpose: fileIndex[file]?.purpose } : {})
-        };
-      });
-
-      return {
-        name: `${feature.name} flow`,
-        purpose: `Describes the inferred behavior for ${feature.name.toLowerCase()}.`,
-        type: "feature" as const,
-        ...(feature.entryPoint ? { entryPoint: feature.entryPoint } : {}),
-        steps,
-        ...(steps.length > 3 ? { mermaid: renderMermaidFlow(steps) } : {}),
-        confidence: feature.confidence === "high" ? "high" as const : "medium" as const
-      };
-    });
-}
-
-export function generateRequestFlows(
-  routes: RouteInfo[],
-  fileIndex: Record<string, FileIndexEntry>,
-  graph: Record<string, string[]>,
-  options: { limit?: number; includeAllRouteKinds?: boolean } = {}
-): FlowInfo[] {
-  const limit = options.limit ?? 5;
-  const includeAllRouteKinds = options.includeAllRouteKinds ?? false;
-
-  return routes
-    .filter((route) => route.kind === "api" || includeAllRouteKinds)
-    .slice(0, limit)
-    .map((route) => {
-      const files = collectFlowFiles(route.file, graph, fileIndex);
-      const steps = files.map((file, index) => ({
-        label: renderFlowStepLabel(file, fileIndex[file], index === 0),
-        file,
-        purpose: fileIndex[file]?.purpose
-      }));
-
-      return {
-        name: `Request ${route.path}`,
-        purpose: `Shows the main files involved in the ${route.path} request path.`,
-        type: "request" as const,
-        entryPoint: route.file,
-        steps,
-        ...(steps.length > 2 ? { mermaid: renderMermaidFlow(steps) } : {}),
-        confidence: steps.length > 1 ? "high" as const : "medium" as const
-      };
-    });
-}
-
-function collectFlowFiles(
-  entryFile: string,
-  graph: Record<string, string[]>,
-  fileIndex?: Record<string, FileIndexEntry>
-): string[] {
-  const files: string[] = [];
-  const visited = new Set<string>();
-  const queue = [entryFile];
-
-  while (queue.length > 0 && files.length < 5) {
-    const file = queue.shift();
-    if (!file || visited.has(file) || (fileIndex && !fileIndex[file])) {
-      continue;
-    }
-
-    visited.add(file);
-    files.push(file);
-
-    for (const next of graph[file] ?? []) {
-      if (!visited.has(next) && (!fileIndex || fileIndex[next])) {
-        queue.push(next);
-      }
-    }
-  }
-
-  return files;
 }
 
 function buildOnboardingPath(
@@ -1128,28 +638,24 @@ function buildOnboardingPath(
 
 function buildChangeImpact(
   fileIndex: Record<string, FileIndexEntry>,
-  features: FeatureInfo[],
-  flows: FlowInfo[],
+  operations: OperationMap | undefined,
   graph: Record<string, string[]>
 ): ProjectMap["changeImpact"] {
   const reverseDependencies = buildReverseDependencies(graph);
+  const handlers = new Map<string, string[]>();
+  for (const operation of operations?.operations ?? []) {
+    const ids = handlers.get(operation.file) ?? [];
+    ids.push(operation.id);
+    handlers.set(operation.file, ids);
+  }
   const impacts: ProjectMap["changeImpact"] = {};
 
   for (const file of Object.keys(fileIndex)) {
-    const impactedFeatures = features
-      .filter((feature) => feature.files.includes(file) || feature.entryPoint === file)
-      .map((feature) => feature.name);
-    const impactedFlows = flows
-      .filter((flow) => flow.steps.some((step) => step.file === file))
-      .map((flow) => flow.name);
+    const impactNames = (handlers.get(file) ?? []).sort(compareText);
     const dependents = reverseDependencies[file] ?? [];
-    const impactNames = [...new Set([...impactedFeatures, ...impactedFlows])].sort();
 
     if (impactNames.length > 0 || dependents.length > 0) {
-      impacts[file] = {
-        impacts: impactNames,
-        dependents
-      };
+      impacts[file] = { impacts: impactNames, dependents };
     }
   }
 
@@ -1173,39 +679,14 @@ function buildReverseDependencies(graph: Record<string, string[]>): Record<strin
   return reverse;
 }
 
-function renderFlowStepLabel(
-  file: string,
-  metadata: FileIndexEntry | undefined,
-  isFirstStep: boolean
-): string {
-  const prefix = isFirstStep ? "Start with" : "Review";
-  const symbols = metadata?.topFunctions
-    .filter((item) => item.exported)
-    .map((item) => item.name)
-    .slice(0, 2) ?? [];
-  const symbolText = symbols.length > 0 ? ` (${symbols.join(", ")})` : "";
-
-  return `${prefix} ${file}${symbolText}`;
-}
-
-export function renderMermaidFlow(steps: FlowInfo["steps"]): string {
-  const lines = ["graph TD"];
-  steps.forEach((step, index) => {
-    const node = `S${index + 1}`;
-    lines.push(`  ${node}["${escapeMermaidLabel(step.file ?? step.label)}"]`);
-    if (index > 0) {
-      lines.push(`  S${index} --> ${node}`);
-    }
-  });
-  return lines.join("\n");
-}
-
-function escapeRegExpSource(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function escapeMermaidLabel(value: string): string {
-  return value.replace(/"/g, "'");
+/** Migrations, generated code and lock/log files are never architecture. */
+function isExcludedFromRanking(path: string): boolean {
+  const lower = path.toLowerCase();
+  return /\/(prisma\/)?migrations?\//.test(lower)
+    || /\.sql$/.test(lower)
+    || /\/generated\//.test(lower)
+    || /\.generated\./.test(lower)
+    || /\.(lock|log|map)$/.test(lower);
 }
 
 function isTestFile(path: string): boolean {
@@ -1229,8 +710,7 @@ function isVagueSearchTerm(term: string): boolean {
 function detectAnalysisWarnings(
   files: ScannedFile[],
   entryPoints: string[],
-  criticalFiles: ProjectMap["criticalFiles"],
-  features: FeatureInfo[]
+  criticalFiles: ProjectMap["criticalFiles"]
 ): string[] {
   const warnings: string[] = [];
 
@@ -1240,10 +720,6 @@ function detectAnalysisWarnings(
 
   if (criticalFiles.length === 0) {
     warnings.push("No critical files detected. Dependency analysis may be incomplete.");
-  }
-
-  if (features.length === 0) {
-    warnings.push("No features detected. Feature-based navigation may be unavailable.");
   }
 
   const unread = files.filter((file) => file.oversize);

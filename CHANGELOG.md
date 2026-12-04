@@ -639,7 +639,7 @@ Initial early beta release.
 - Token-efficiency benchmarks are not yet published
 - External user feedback will be collected after the beta is published
 
-[Unreleased]: https://github.com/itsflaid/devmap/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/itsflaid/devmap/compare/v0.11.0...HEAD
 [0.11.0]: https://github.com/itsflaid/devmap/releases/tag/v0.11.0
 [0.10.0]: https://github.com/itsflaid/devmap/releases/tag/v0.10.0
 [0.9.4]: https://github.com/itsflaid/devmap/releases/tag/v0.9.4

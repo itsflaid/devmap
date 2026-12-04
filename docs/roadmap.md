@@ -15,7 +15,7 @@ history of released changes is in [CHANGELOG.md](../CHANGELOG.md).
 
 ## Shipped
 
-**0.11.0 (unreleased): features removed, the operation map is the map.** Commands
+**0.11.0: features removed, the operation map is the map.** Commands
 and exported functions get cards too, `devmap map` groups operations into areas,
 `flow` became `trace --diagram`, and `explain`, `devmap_flow`, `devmap_explain`
 and the feature maps are gone. Snapshot schema is now "2": run `devmap analyze --fresh`.

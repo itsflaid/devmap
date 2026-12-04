@@ -2,6 +2,12 @@
 
 Terakhir diperbarui: 2026-12-04
 
+## Update 2026-12-04 (rilis 0.11.0)
+
+- Branch `release/0.11.0`: versi 0.11.0 di `package.json` dan `server.json`, CHANGELOG `[Unreleased]` jadi `[0.11.0]`. Tag, GitHub Release dan `npm publish` dilakukan Fadil sendiri setelah merge.
+- Breaking: fitur, `explain`, `devmap_flow`, `devmap_explain` dihapus; snapshot 0.10 perlu `analyze --fresh`.
+- Benchmark publik belum ada (tetap di Planned).
+
 ## Update 2026-12-04
 
 ### Map pengganti fitur, PR D: hapus kode fitur, docs, landing — branch `feat/remove-features`

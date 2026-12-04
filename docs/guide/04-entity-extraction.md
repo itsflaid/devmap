@@ -3,8 +3,8 @@
 **Source:** `packages/cli/src/analyzers/analysis/extractors/`
 
 Entities (`User`, `Post`, `Workspace`, ...) are the backbone that
-capability detection (ch. 7), feature detection (ch. 6), and AI domain
-inference (ch. 11) all build on. This module's whole job is answering "what
+capability detection (ch. 7), the operation map (ch. 16, for Prisma model
+names), and AI domain inference (ch. 11) all build on. This module's whole job is answering "what
 are this project's domain objects?" — with a graceful confidence gradient
 when there's no ORM schema to read.
 

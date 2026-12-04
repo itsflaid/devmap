@@ -1,5 +1,11 @@
 # DevMap Analyzer Architecture
 
+> **0.11 removed feature detection.** Sections 3 to 9 and 11 to 14 describe the
+> feature candidate pipeline as it was designed on 2026-08-29. That code, the
+> `features` and `flows` snapshot fields and `devmap explain` no longer exist;
+> the operation map (section 16) replaced them. Those sections are kept as the
+> record of why features were dropped. Sections 15 and 16 describe the current code.
+
 **Status:** Current implementation assessment and **PROPOSED** stabilization
 architecture for feature detection, written 2026-08-29. Sections 15 and 16
 describe parts that are implemented.
@@ -17,8 +23,7 @@ The current analyzer already has a valuable shape:
 
 ```text
 scan → analyze → dependency graph → framework/routes/entities/capabilities
-→ features → operation map → optional AI domain inference → ranking → flows
-→ snapshot
+→ operation map → optional AI domain inference → ranking → snapshot
 ```
 
 The instability is primarily in the feature path, not in the existence of this
@@ -542,20 +547,19 @@ attempt this architecture as a single rewrite.
 The analyzer has two front-ends over the same snapshot:
 
 ```txt
-createProjectMap() ──▶ .devmap/snapshot.json ──┬──▶ CLI commands (init, analyze, trace, data, map, flow, explain, ...)
+createProjectMap() ──▶ .devmap/snapshot.json ──┬──▶ CLI commands (init, analyze, trace, data, map, flow, ...)
                                                └──▶ devmap mcp (tools, resources, prompts)
 ```
 
 `devmap mcp` adds no analysis of its own. The command modules export their core
-(`runAnalyze`, `runMap`, `runFlow`, `runExplain`), and the MCP server calls them
+(`runAnalyze`, `runMap`, `runFlow`), and the MCP server calls them
 with options that make them safe for a long-lived process: `write: false`,
 `narrate: false`, `offline: true` and a preloaded snapshot. Reads are served by
 pure query functions over the `ProjectMap` (`mcp/queries.ts`).
 
 Consequences for the architecture:
 
-- **The AI boundary does not move.** The three call sites in section 9 stay the
-  only ones. The MCP server is static by default and reaches them only when the
+- **The AI boundary does not move.** The AI call sites stay optional (domain inference, file purposes, analyze interpretation). The MCP server is static by default and reaches them only when the
   user starts it with `--allow-ai`, because the caller is an agent and not the
   person who owns the API key.
 - **stdout becomes a protocol.** Commands must never assume `console.log` is
@@ -577,11 +581,11 @@ usage is in [mcp.md](./mcp.md).
 
 ## 16. Operation Map
 
-Features answer "which files belong to an area", and that grouping is the least
+Features answered "which files belong to an area", and that grouping was the least
 reliable output (section 3.2). The operation map answers a narrower question that
 static analysis can point at: what does one request do. It is stored in the
-snapshot as `operations`, next to the features, and nothing depends on features to
-build it.
+snapshot as `operations`. Since 0.11 it is the only map: areas group operations
+by URL word, router name or folder, and there are no features.
 
 ```txt
 routes + server actions ──▶ find the handler ──▶ walk the calls ──▶ card

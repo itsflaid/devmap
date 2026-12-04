@@ -145,7 +145,7 @@ function normalizeSnapshotDefaults(snapshot: Record<string, unknown>): void {
     };
   } else if (snapshot.agentInstructions.navigationPolicy === "snapshot-first") {
     snapshot.agentInstructions.navigationPolicy = "index-first";
-    snapshot.agentInstructions.defaultMode = "feature-map-first";
+    snapshot.agentInstructions.defaultMode = "file-index-first";
     snapshot.agentInstructions.fallbackRule = "Read snapshot.json only when index.json is insufficient; inspect extra source only when exact implementation is required.";
   }
 

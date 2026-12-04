@@ -293,8 +293,7 @@ transitive-but-imported packages a stale `package.json` might miss) against
 string signals via `SOURCE_SERVICE_SIGNALS`. One detail worth knowing if
 you're debugging a missing/phantom service: both scans explicitly exclude
 the registry's own definition files
-(`isServiceSignalDefinitionFile` skips `serviceDetector.ts`/
-`featureDetector.ts` and anything under `analyzers/registry/`) — otherwise
+(`isServiceSignalDefinitionFile` skips `serviceDetector.ts` and anything under `analyzers/registry/`) — otherwise
 DevMap analyzing its *own* source would detect itself as using every
 service it merely has string literals for.
 

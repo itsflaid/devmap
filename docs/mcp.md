@@ -159,7 +159,7 @@ devmap mcp [--root <path>] [--auto-refresh] [--allow-ai]
 |---|---|---|
 | `--root <path>` | current folder | Project root that contains `.devmap/snapshot.json` |
 | `--auto-refresh` | off | Re-analyze automatically when the snapshot is stale or missing, before answering |
-| `--allow-ai` | off | Let analysis use your configured AI provider, and expose `devmap_explain` |
+| `--allow-ai` | off | Let analysis use your configured AI provider |
 
 stdout carries the JSON-RPC stream only. Logs go to stderr.
 
@@ -173,22 +173,20 @@ that comes from the snapshot includes `snapshot: { generatedAt, stale }`.
 
 | Tool | Purpose | Writes? |
 |---|---|---|
-| [`devmap_overview`](#devmap_overview) | Start here: framework, entry points, critical files, features, flows | No |
+| [`devmap_overview`](#devmap_overview) | Start here: framework, entry points, critical files, areas | No |
 | [`devmap_trace`](#devmap_trace) | What one endpoint, procedure, page or action checks, reads, writes and answers | No |
 | [`devmap_data`](#devmap_data) | Which operations read and write a data model | No |
-| [`devmap_map`](#devmap_map) | Map of the project: areas, one area, one file or one feature | No |
-| [`devmap_flow`](#devmap_flow) | Trace a feature or API request end to end | No |
+| [`devmap_map`](#devmap_map) | Map of the project: areas, one area or one file | No |
 | [`devmap_routes`](#devmap_routes) | List page and API routes | No |
 | [`devmap_impact`](#devmap_impact) | What is affected if a file changes | No |
-| [`devmap_find`](#devmap_find) | Find features, files and routes by keyword | No |
+| [`devmap_find`](#devmap_find) | Find operations, files and routes by keyword | No |
 | [`devmap_analyze`](#devmap_analyze) | Re-analyze and refresh the snapshot | `.devmap/` only |
-| [`devmap_explain`](#devmap_explain) | AI explanation of a file, feature or function | No (needs `--allow-ai`) |
 
 ### `devmap_overview`
 
 No input. Returns `project`, `stats`, `entryPoints`, `criticalFiles`, `areas`
 (name, operations, written models, operations with no check found; `noCheck` is absent for an area of commands
-or library functions; the whole field is absent without an operation map), `features` (name, purpose, confidence, entry point, file count), `flows`, `routeCounts`,
+or library functions; the whole field is absent without an operation map), `routeCounts`,
 `database`, `externalServices`, `recommendedPath` and `nextSteps`.
 
 ### `devmap_trace`
@@ -228,22 +226,12 @@ error that asks for `devmap analyze --fresh` (or `devmap_analyze` with
 
 | Input | Type | Notes |
 |---|---|---|
-| `target` | string, optional | An area name, a feature name or a project-relative file path. Omit for the areas of the whole project |
-| `depth` | 1–6, optional | Traversal depth for file and feature maps |
+| `target` | string, optional | An area name or a project-relative file path. Omit for the areas of the whole project |
+| `depth` | 1–6, optional | Traversal depth for file maps |
 | `includeMermaid` | boolean, optional | Also return the Mermaid source (default false) |
 
-Returns `mode` (`project`, `area`, `feature` or `file`), `target`, `markdown`, `truncated`.
+Returns `mode` (`project`, `area` or `file`), `target`, `markdown`, `truncated`.
 `devmap_overview` also lists the areas.
-
-### `devmap_flow`
-
-| Input | Type | Notes |
-|---|---|---|
-| `target` | string, optional | Flow name; case-insensitive, partial match allowed when unique. Omit for the curated top flows |
-| `all` | boolean, optional | Include lower-confidence features and non-API routes |
-
-Static analysis only: no AI narration, nothing written. Returns `total`,
-`truncated` and up to 20 `flows`, each with `name`, `type`, `purpose` and `markdown`.
 
 ### `devmap_routes`
 
@@ -273,9 +261,9 @@ Returns, among others:
 | `dependents`, `dependentCount` | Files that import this file directly |
 | `transitive` | Everything that reaches the file within `depth` hops (`count`, `files` with their hop distance) |
 | `criticalDependents` | Critical files among the transitive dependents |
-| `affectedFeatures` | Features that contain the file or any dependent |
+| `affectedOperations` | Operations whose handler is in the file or in one of its dependents |
 | `isCritical`, `criticalReasons` | Whether the file itself is ranked as critical |
-| `impacts` | Areas DevMap expects to be affected |
+| `impacts` | Operations whose handler is in this file |
 | `imports` | Local files this file imports |
 
 Import cycles are handled.
@@ -288,7 +276,7 @@ Import cycles are handled.
 | `limit` | 1–100 | Default 15 |
 
 Searches paths, exported symbols, function names, search terms and purposes. Hits
-are ranked and typed (`feature`, `file`, `route`).
+are ranked and typed (`operation`, `file`, `route`).
 
 ### `devmap_analyze`
 
@@ -310,18 +298,6 @@ Other fields: `generatedAt`, `durationMs`, `stats`, `mode` (`static` or
 `ai-enabled`) and `aiDataDropped`. Concurrent calls share one analysis, and
 clients that ask for progress receive notifications while it runs.
 
-### `devmap_explain`
-
-Only available when the server runs with `--allow-ai`. See
-[AI and privacy](#ai-and-privacy).
-
-| Input | Type | Notes |
-|---|---|---|
-| `target` | string | A project-relative file path, a feature name, or a top-level function name |
-
-Returns `mode`, `target`, `answer`, `model`, `contextFiles` and `truncated`. It
-writes nothing to disk.
-
 ---
 
 ## Resources and prompts
@@ -332,13 +308,13 @@ writes nothing to disk.
 |---|---|
 | `devmap://snapshot` | The full `.devmap/snapshot.json`. Large; prefer the tools |
 | `devmap://devmap-md` | The project's `DEVMAP.md` |
-| `devmap://feature/{id}` | Per-feature navigation data from `.devmap/features/{id}.json` |
+| `devmap://area/{id}` | The operations of one area, from `.devmap/areas/{id}.md` |
 
 **Prompts** (ready-made workflows; how a client shows them varies)
 
 | Prompt | Input | What it asks the agent to do |
 |---|---|---|
-| `devmap_onboard` | `focus` (optional) | Build an onboarding guide using overview, flows and feature maps before opening files |
+| `devmap_onboard` | `focus` (optional) | Build an onboarding guide using the overview, the areas and `devmap_trace` before opening files |
 | `devmap_plan_change` | `change` | Find the right files, check `devmap_impact` for each, and propose a plan without editing code |
 
 ---
@@ -385,7 +361,6 @@ or send project metadata to a provider on its own.
 | | Without `--allow-ai` (default) | With `--allow-ai` |
 |---|---|---|
 | `devmap_analyze` | Static analysis only | May use your provider for domain inference and file purposes |
-| `devmap_explain` | Not registered | Registered; sends source excerpts to your provider |
 | Provider config | Never read | Read from `devmap init` (BYOK) |
 
 When a static rebuild replaces a snapshot that had AI-derived data (`domain`,
@@ -393,18 +368,12 @@ architecture), the result reports `aiDataDropped: true`. Run `devmap analyze` in
 terminal, or start the server with `--allow-ai`, to get it back. If nothing
 changed, the existing snapshot is reused and its AI data stays.
 
-`devmap_explain` only reads files that are in the snapshot's index and inside the
-project root. The scan skips `.env*` files and anything your `.gitignore` ignores,
-so those are not indexed and cannot be sent. DevMap does **not** inspect file
-contents for secrets: if a source file contains a hard-coded key, an excerpt of
-that file can be sent to your provider.
-
 ---
 
 ## Responses and errors
 
 - **Staleness**: see above. `snapshot.stale` is always present.
-- **Truncation**: large text is capped (30,000 characters, 8,000 per flow) and the
+- **Truncation**: large text is capped (30,000 characters) and the
   result says `truncated: true`. Lists have a `limit` and report `truncated` too.
 - **Errors** use the protocol's error flag and a structured body:
 
@@ -415,16 +384,15 @@ that file can be sent to your provider.
 }
 ```
 
-  Missing, corrupt and unsupported snapshots, unknown files or features, and a
+  Missing, corrupt and unsupported snapshots, unknown files or areas, and a
   held analysis lock return an `error`, and a `hint` when there is a next step.
 
 ## Safety model
 
 - Every tool except `devmap_analyze` is read-only and annotated as such.
   `devmap_analyze` is not destructive and is idempotent; it only writes inside `.devmap/`.
-- `devmap_explain` is marked as reaching outside the machine (it contacts your AI provider).
-- Feature resource ids are validated, so `devmap://feature/…` cannot read
-  outside `.devmap/features/`.
+- Area resource ids are validated, so `devmap://area/…` cannot read
+  outside `.devmap/areas/`.
 - File arguments are looked up in the snapshot's file index; they are not used as
   filesystem paths.
 
@@ -437,7 +405,6 @@ that file can be sent to your provider.
 | Results keep saying `stale: true` | Call `devmap_analyze`; check that a build step is not rewriting tracked files constantly |
 | `devmap_analyze` times out in the client | Raise the client's tool timeout, or pass a smaller `timeoutSeconds` and call again; the analysis keeps running |
 | `Another DevMap analysis is already running` | Wait and retry. If no analysis is running, delete `.devmap/analyze.lock` |
-| `devmap_explain` is missing | Start the server with `--allow-ai` and make sure `devmap init` configured a provider |
 | The server cannot find the project | Pass `--root /absolute/path/to/project` |
 
 ## Limits

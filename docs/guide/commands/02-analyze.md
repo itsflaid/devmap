@@ -14,7 +14,7 @@ buildCallAI()                          — optional AI wrapper for domain infere
   → createProjectMap(projectRoot, callAI)   — ALWAYS runs, static analysis is never skipped
   → compare fingerprint (ch. 1) against previous snapshot
       unchanged → rewrite agent nav files from the OLD snapshot, stop here
-      changed   → enrichSnapshot()      — AI file/feature purpose rewrite (ch. 12)
+      changed   → enrichSnapshot()      — AI file purpose rewrite (ch. 12)
                 → saveSnapshot()
                 → writeAgentNavigationFiles()  (ch. 13)
   → printOrGenerateInterpretation()     — the "Architecture" prose block
@@ -32,7 +32,7 @@ lookup inside `createProjectMap` itself likely resolving as a cache hit
 This is easy to miss on a skim: even when the fingerprint matches and
 `analyze` decides to reuse the previous snapshot wholesale, it still calls
 `writeAgentNavigationFiles(projectRoot, previous.snapshot)` before
-returning. `.devmap/index.json` and `.devmap/features/*.json` (ch. 13) get
+returning. `.devmap/index.json` and `.devmap/areas/*.md` (ch. 13) get
 regenerated from the *existing* snapshot data every single run, regardless
 of whether anything changed — only `snapshot.json` itself and any AI
 enrichment are actually skipped on a cache hit.

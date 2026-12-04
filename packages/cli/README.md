@@ -5,8 +5,8 @@
 [![node](https://img.shields.io/node/v/@flaid/devmap)](https://nodejs.org)
 
 **Analyze once. Reuse context everywhere.** A CLI that maps your codebase for
-developers and AI agents: what each endpoint, page and action does, plus entry
-points, critical files, features and routes.
+developers and AI agents: what each endpoint, page, action, command and exported function does, plus entry
+points, critical files and routes.
 
 [Documentation](https://devmap-web.vercel.app/docs) ·
 [Website](https://devmap-web.vercel.app) ·
@@ -18,7 +18,7 @@ the same codebase every time. DevMap fixes that.
 It's a CLI that combines static analysis with optional AI
 interpretation to build a structured, reusable understanding layer
 of your project — once. That layer (the operation map,
-`.devmap/index.json`, feature maps, `DEVMAP.md`) is what you and any AI
+`.devmap/index.json`, area files, `DEVMAP.md`) is what you and any AI
 agent read afterward, instead of re-scanning or re-pasting the whole repo. Full repo
 source stays local — nothing gets sent wholesale to the AI model.
 
@@ -120,9 +120,7 @@ devmap data <model> --writes
 devmap map                    # the areas of the project
 devmap map <area-or-file>     # one area, or one file and the operations that read it
 devmap trace <route> --diagram # a card as a sequence diagram
-devmap flow                   # curated top flows
-devmap flow <feature-or-route>  # a route, procedure or action is drawn like trace --diagram
-devmap explain <target>       # file, feature, or function
+devmap flow <route>           # same as trace <route> --diagram
 devmap onboarding --write
 devmap onboarding --write --language id
 devmap doctor
@@ -184,8 +182,7 @@ Other clients launch the same command (`npx -y @flaid/devmap mcp`) as a stdio se
 ```
 
 Tools: `devmap_overview`, `devmap_trace`, `devmap_data`, `devmap_map`,
-`devmap_flow`, `devmap_routes`, `devmap_impact`, `devmap_find`, `devmap_analyze`
-and, only with `--allow-ai`, `devmap_explain`.
+`devmap_routes`, `devmap_impact`, `devmap_find` and `devmap_analyze`.
 
 The server is read-only and static by default: no AI provider is contacted unless
 you start it with `--allow-ai`, and it only writes inside `.devmap/` when the agent
@@ -200,7 +197,6 @@ DevMap generates:
 
 - `.devmap/index.json` for lightweight AI-agent navigation
 - `.devmap/areas/*.md` with one line per operation, grouped by URL, router or folder
-- `.devmap/features/*.json` for focused feature maps and source priority
 - `.devmap/snapshot.json` for the full structured project analysis archive,
   including the operation map
 - `DEVMAP.md` for human and AI-agent usage guidance
@@ -213,8 +209,7 @@ Existing `AGENTS.md` and `DEVMAP.md` files are never overwritten.
 
 Read `.devmap/index.json` first. For work on an endpoint, page, action or data
 model, run `devmap trace` or `devmap data` and open the lines they name. For
-anything else, open the relevant feature map and inspect its `sourcePriority`
-files. Use `.devmap/snapshot.json` only when that is insufficient.
+anything else, open the `entryPoints` and `criticalFiles` it lists. Use `.devmap/snapshot.json` only when that is insufficient.
 
 Use `--json` for scripts, editors, CI, or AI agents:
 

@@ -1655,3 +1655,16 @@ Langkah rilis:
 
 Catatan: mulai Januari 2027 npm membatasi direct publishing via token bypass
 2FA - pertimbangkan trusted publishing (OIDC) sebelum tanggal tersebut.
+
+## Pemeriksaan PR D (hapus fitur)
+
+```bash
+cd packages/cli && pnpm test          # typecheck + semua test
+pnpm build && node test/mcp-smoke.mjs # 8 tool terdaftar
+cd ../.. && pnpm test:package-e2e     # dari root repo
+node packages/cli/dist/index.js analyze --fresh
+node packages/cli/dist/index.js map
+node packages/cli/dist/index.js flow doctor
+```
+
+Snapshot 0.10 harus dilaporkan "unsupported" dan meminta `analyze --fresh`.

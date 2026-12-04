@@ -1,6 +1,6 @@
 # Catatan Debugging DevMap
 
-Terakhir diperbarui: 2026-12-01
+Terakhir diperbarui: 2026-12-04
 
 Dokumen ini menyimpan masalah teknis yang pernah ditemukan selama development
 DevMap. Tujuannya supaya penyebab, solusi, dan cara verifikasinya tidak perlu
@@ -1813,3 +1813,22 @@ Kunci panggilan memuat nama panggilannya juga. Test di `test/operations.test.ts`
 
 Membandingkan peta lama dan baru di repo besar memunculkan perilaku yang tidak terlihat dari
 fixture.
+
+## 2026-12-04 — `doctor` selalu melaporkan server MCP gagal setelah `devmap_flow` dihapus
+
+### Gejala
+
+`devmap doctor` menandai server MCP gagal walau server jalan normal.
+
+### Penyebab
+
+`mcp/health.ts` masih menuntut `devmap_flow` di `EXPECTED_TOOLS`; tool itu sudah dihapus.
+
+### Solusi
+
+Daftar `EXPECTED_TOOLS` disamakan dengan 8 tool yang terdaftar.
+
+### Pelajaran
+
+Daftar yang ditulis tangan (`EXPECTED_TOOLS`, `AVAILABLE_COMMANDS`) harus ikut diperiksa setiap
+kali tool atau command dihapus. Cari nama yang dihapus di seluruh `src/` sebelum selesai.

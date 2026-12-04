@@ -57,10 +57,10 @@ program
 
 program
   .command("map")
-  .description("Map the project: its areas, one area, one file or one feature")
-  .argument("[target]", "area name, file path or feature name — omit for the areas of the whole project")
-  .option("--depth <n>", "override traversal depth for file/feature mode", (value) => Number.parseInt(value, 10))
-  .option("--all", "show everything, untruncated — full file-level dump in project mode; uncapped fan-in/fan-out lists in file/feature mode")
+  .description("Map the project: its areas, one area or one file")
+  .argument("[target]", "area name or file path — omit for the areas of the whole project")
+  .option("--depth <n>", "override traversal depth for file mode", (value) => Number.parseInt(value, 10))
+  .option("--all", "show everything, untruncated — full file-level dump in project mode; uncapped fan-in/fan-out lists in file mode")
   .option("--json", "output machine-readable JSON")
   .action((target, options) => mapCommand(target, {
     json: options.json,

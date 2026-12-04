@@ -49,45 +49,40 @@ scanFiles(projectRoot)
 
   Step 1: extractEntities(files, routes)                       // ch. 4
   Step 2: detectCapabilities(routes, entityGraph)               // ch. 7
-  Step 3: detectFeatures(...) + attachFeatureEntryPoints(...)   // ch. 6
-  → buildOperationMap(...)                 // ch. 16, a failure is only a warning
-  Step 4: inferDomain(...) if callAI provided, then merge        // ch. 11
+  Step 3: buildOperationMap(...)                                // ch. 16, a failure is only a warning
+  Step 4: inferDomain(...) if callAI provided, then ground it    // ch. 11
 
   rankCriticalFiles(...)
   → per-file: createFileIndexEntry(...)
-  → generateMinimalFlows(...)              // ch. 9
 
   assemble and return ProjectMap
 ```
 
 The four numbered steps are called out explicitly in code comments because
 they have a real data dependency chain: capabilities need the entity graph,
-features need both entities *and* capabilities, and domain inference needs
-the fully-formed feature list. You can't reorder them.
+the operation map needs the routes and the graph, and domain inference needs
+the operation map's area names. You can't reorder them.
 
 ### Step 4 in more detail — the only step that touches the network
 
 ```ts
 if (callAI) {
   const inferenceInput = buildDomainInferenceInput(
-    entityGraph, capabilities, features, framework, routes.length
+    entityGraph, capabilities, areaNames, framework, routes.length
   );
   const result = await inferDomain(inferenceInput, callAI, projectRoot);
-  if (result) {
+  const grounding = result ? groundDomain(result, { ... }) : undefined;
+  if (result && grounding && !grounding.grounded) {
+    domainWarnings.push(`AI domain "${result.domain}" was ignored: ...`);
+  } else if (result) {
     domain = result;
-    const domainFeatures = domainFeaturesToFeatureInfo(result.domainFeatures);
-    mergeDomainFeatures(features, domainFeatures);
-    features.sort((a, b) => a.name.localeCompare(b.name));
   }
 }
 ```
 
-Note that AI-inferred features are **not** appended — they're run through
-`mergeDomainFeatures` (the ch. 8 similarity engine), so an AI-suggested
-"Customizable Plans" that overlaps an already-detected "Plan Management"
-gets folded into the existing entry instead of creating a near-duplicate.
-The features array is re-sorted afterward since merging can change which
-names exist.
+Since 0.11 the AI no longer proposes features. It returns a domain, a summary
+and an ownership hint, and `groundDomain()` (ch. 11) drops the answer when no
+entity, route or area in the project supports it.
 
 ## Fingerprinting: how the pipeline knows nothing changed
 
@@ -95,7 +90,7 @@ names exist.
 export function createProjectFingerprint(files: ScannedFile[]): string {
   const content = files
     .map((file) => [file.path, hashContent(file.content)] as const)
-    .sort(([left], [right]) => left.localeCompare(right))
+    .sort(([left], [right]) => compareText(left, right))
     .map(([path, hash]) => `${path}:${hash}`)
     .join("\n");
   return hashContent(content);
@@ -121,9 +116,8 @@ This is the mechanism that makes `devmap analyze` cheap to run repeatedly:
 static analysis always reruns (it's fast), but AI enrichment and snapshot
 writes are skipped whenever the fingerprint matches.
 
-## Two separate scoring systems, one shared signal
+## Two separate scoring systems
 
-This is worth calling out because it's easy to conflate on a first read:
 `projectMap.ts` computes file importance **twice**, for two different
 purposes, with two different formulas.
 
@@ -133,34 +127,27 @@ CLI output and used by onboarding:
 ```ts
 let score = referencedBy * 3;
 if (entryPointSet.has(file.path)) score += 12;
-if (calculateExecutionResponsibilityBonus(file.path) > 0) score += 16; // orchestrator/router/controller-shaped filenames, or anything in commands/
-if (/(types?|constants?)\.[cm]?[jt]sx?$/.test(file.path)) score -= 8;   // types/constants files are rarely "critical" to read first
-if (/(auth|session|db|middleware|schema|config)/i.test(file.path)) score += 3;
-score += calculateCriticalSemanticBonus(file, analysis);               // 0–50, see below
+if (calculateExecutionResponsibilityBonus(file.path, analysis) > 0) score += 16 or 12; // router/controller-shaped names, commands/, or fan-out >= 8
+if (/(^|\/)(types?|constants?)\.[cm]?[jt]sx?$/.test(file.path)) score -= 8;
+if (/(auth|session|db|database|middleware|schema|config)/i.test(file.path)) score += 3;
 if (/(page|layout|route|server|app|main|index)\./.test(file.path)) score += 2;
 ```
 
 **`calculateImportance()`** produces the `importance` field (0–100, capped)
-stored per-file in `fileIndex`, used for ranking within feature maps and
-agent navigation output:
+stored per-file in `fileIndex`:
 
 ```ts
-let importance = referencedBy * 10 + criticalScore * 5 + featureRefs.length * 8;
+let importance = referencedBy * 10 + criticalScore * 5;
 if (isEntryPoint) importance += 20;
-if (/(index|main|app|server|layout|page|route)\./.test(path)) importance += 5;
-importance += calculateSemanticImportanceBonus(...);  // 0–70, see below
+if (/(^|\/)(index|main|app|server|layout|page|route)\./.test(path)) importance += 5;
 ```
 
-Both formulas independently call into **the same underlying signal** —
-`detectAuthenticationSemanticRole()` from the feature engine (fully explained
-in ch. 6) — but weight it completely differently: the critical-files version
-caps the bonus around 50, the importance version around 70. This isn't a
-bug; `criticalFiles` is a short, human-facing top-10 list where you don't
-want auth files crowding out everything else, while `importance` is a dense
-per-file score meant to sort *within* a feature that's often auth-heavy by
-nature. If you're tuning one of these, check whether the other needs a
-matching adjustment — they're intentionally different, but drifting apart by
-accident is the actual risk.
+`criticalFiles` is a short, human-facing top-10 list; `importance` is a dense
+per-file score used to order files inside area files and agent navigation.
+Both read the same `referencedBy` count, so changing how references are
+counted moves both. Before 0.11 both formulas also added an authentication
+bonus and a per-file feature-reference weight; those went away with feature
+detection.
 
 ## `classifyFileScope` — the other per-file tag
 
@@ -199,8 +186,6 @@ things worth knowing about how it's built:
 ## See also
 
 - Ch. 2 for what `scanFiles` and `analyzeFiles` actually do
-- Ch. 6 for the full `detectAuthenticationSemanticRole` mechanism referenced
-  twice above
-- Ch. 9 for `buildDependencyGraph`, `detectEntryPoints`, and flow generation
+- Ch. 9 for `buildDependencyGraph` and `detectEntryPoints`
 - Ch. 14 for `hashContent` (MD5) and how the fingerprint feeds snapshot
   staleness checks elsewhere in the CLI

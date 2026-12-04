@@ -2,8 +2,7 @@
 
 **Source:** `packages/cli/src/analyzers/detectors/capabilityDetector.ts`
 
-Feature detection (ch. 6) answers "what libraries does this project use?"
-Capability detection answers a different question: "what does this project
+Capability detection answers the question: "what does this project
 actually **let a user do**, based on the shape of its API routes?" A route
 table with `GET/POST/PUT/DELETE /snippets` implies CRUD on a `Snippet`
 entity whether or not the code imports anything you'd recognize by name.
@@ -70,7 +69,7 @@ genuine design history, not just a table of magic numbers:
 
 > `highConfidenceAt = 1` was too aggressive — a single route match on a
 > generic path like `/search` or `/stats` was enough to create a "high"
-> confidence feature, even when that route was just a UI page.
+> confidence capability, even when that route was just a UI page.
 
 The fix has two parts, both still visible in the current code:
 
@@ -117,7 +116,4 @@ the two functions actually ran.
 ## See also
 
 - Ch. 4 for `EntityGraph`/`entityNames`, consumed by `resolveEntityName`
-- Ch. 6 for `capabilitiesToFeatures()`, which turns this chapter's output
-  into `FeatureInfo` entries (and drops low-confidence ones with no
-  resolvable entry point)
 - Ch. 3 for where the `RouteInfo[]` input comes from

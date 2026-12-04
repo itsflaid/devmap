@@ -33,7 +33,7 @@ Raw files.
 
 ## Scenario B
 
-`.devmap/index.json` and feature maps.
+`.devmap/index.json` and area files.
 
 ---
 

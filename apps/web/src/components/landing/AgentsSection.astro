@@ -14,14 +14,14 @@ const reads = [
   {
     file: ".devmap/index.json",
     title: "Entry point",
-    text: "How to query the operation map, plus entry points, critical files and features. Small enough to read first.",
+    text: "How to query the operation map, plus entry points, critical files and areas. Small enough to read first.",
     code: ['"operations": {', '  "counts": { … }', "},"]
   },
   {
-    file: ".devmap/features/*.json",
-    title: "Feature maps",
-    text: "For work the operation map doesn't cover: one file per feature with the files behind it.",
-    code: ['"name": "Billing",', '"files": [', '  "src/billing/…"']
+    file: ".devmap/areas/*.md",
+    title: "Area files",
+    text: "One line per operation, grouped by URL, router or folder. Readable without the CLI.",
+    code: ["# collections: 7 operations", "- GET /api/collections | route.ts:7", "  | access requireUserId"]
   }
 ];
 ---

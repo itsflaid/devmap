@@ -27,7 +27,7 @@ Built by [Muhammad Fadil (@itsflaid)](https://github.com/itsflaid) · [www.flaid
 
 Before doing real work, developers and AI agents need context.
 
-They open files, trace dependencies, follow feature flows, and rebuild understanding of the project.
+They open files, trace dependencies, follow requests from route to database, and rebuild understanding of the project.
 
 The process repeats every time you:
 
@@ -50,10 +50,9 @@ It analyzes your codebase and generates structured project intelligence that can
 
 Instead of rediscovering the codebase every time, agents and developers start with:
 
-- An operation map: what each endpoint, page and action checks, reads and writes
+- An operation map: what each endpoint, page, action, CLI command and exported function checks, reads and writes
 - Project overview and entry points
 - Critical files
-- Feature maps
 - Architecture summaries
 - Onboarding guidance
 
@@ -165,7 +164,6 @@ Generated Context
 | `AGENTS.md`               | Agent instructions              |
 | `.devmap/index.json`      | Agent entry point               |
 | `.devmap/areas/*.md`      | One line per operation, by area |
-| `.devmap/features/*.json` | Feature-level navigation        |
 | `.devmap/snapshot.json`   | Complete project intelligence, including the operation map |
 
 Recommended navigation order for agents:
@@ -177,7 +175,7 @@ devmap trace / devmap data
    ↓
 the files and lines they name
    ↓
-feature maps, then snapshot.json, when the map does not cover the task
+entry points and critical files from index.json, then snapshot.json, when the map does not cover the task
 ```
 
 The snapshot remains the complete project context and can also be copied into web-based AI tools when needed.
@@ -256,20 +254,18 @@ claude mcp add devmap -- npx -y @flaid/devmap mcp
 file without touching other servers. Interactive `devmap init` offers it too.
 
 The server is read-only and static by default (no AI provider is contacted unless
-you start it with `--allow-ai`).
+you start it with `--allow-ai`, which lets analysis use one).
 
 | Tool | Answers |
 | ---- | ------- |
-| `devmap_overview` | What is this project? Entry points, critical files, features, flows |
-| `devmap_trace` | What does this endpoint, page or action check, read, write and answer? |
+| `devmap_overview` | What is this project? Entry points, critical files, areas |
+| `devmap_trace` | What does this endpoint, page or action check, read, write and answer? Add `diagram` for a sequence diagram |
 | `devmap_data` | Which operations read and write this model? |
 | `devmap_map` | What are the areas of this project, what is in one area, what reads this file? |
-| `devmap_flow` | How does this request or feature work end to end? |
 | `devmap_routes` | Which pages and API routes exist? |
 | `devmap_impact` | What breaks if I change this file? |
-| `devmap_find` | Where is the code for this concept? |
+| `devmap_find` | Which operations, files or routes match this keyword? |
 | `devmap_analyze` | Refresh the snapshot when it is stale |
-| `devmap_explain` | Explain this file, feature or function (needs `--allow-ai`) |
 
 Every answer says whether the snapshot is stale. Setup for Claude Code, Cursor,
 opencode and Codex, plus the privacy model, is in [docs/mcp.md](./docs/mcp.md).
@@ -282,7 +278,7 @@ DevMap is not an AI coding assistant.
 
 AI coding assistants help write code.
 
-DevMap helps developers and AI agents understand how codebases are organized, how features connect, and where work should begin.
+DevMap helps developers and AI agents understand how codebases are organized, how requests move through them, and where work should begin.
 
 Use DevMap to understand the project.
 
@@ -348,7 +344,7 @@ JavaScript and TypeScript only.
 
 DevMap is free and open source.
 
-The API key is optional. Static analysis, the generated files and the MCP server work without one; AI-written narration and `devmap explain` need a provider key. DevMap uses Groq by default — analysis runs on free-tier infrastructure.
+The API key is optional. Static analysis, the generated files and the MCP server work without one; the optional AI interpretation of the architecture needs a provider key. DevMap uses Groq by default — analysis runs on free-tier infrastructure.
 
 | Provider                       | Status  |
 | ------------------------------- | ------- |

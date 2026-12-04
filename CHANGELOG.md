@@ -4,6 +4,14 @@ All notable changes to DevMap are documented in this file.
 
 ## [Unreleased]
 
+### Planned
+
+- Go, Java, C# and PHP (PSR-4) import resolution, after JS/TS is mature
+- Public benchmark results
+- Feedback-driven fixes from the `0.2.0` beta
+
+## [0.11.0] - 2026-12-04
+
 ### Added
 
 - Areas: every operation belongs to one group taken from its URL, tRPC router or folder
@@ -60,11 +68,6 @@ All notable changes to DevMap are documented in this file.
 
 - Two calls that run the same method through different objects are both listed on the card
 
-### Planned
-
-- Go, Java, C# and PHP (PSR-4) import resolution, after JS/TS is mature
-- Public benchmark results
-- Feedback-driven fixes from the `0.2.0` beta
 
 ## [0.10.0] - 2026-11-30
 
@@ -637,6 +640,7 @@ Initial early beta release.
 - External user feedback will be collected after the beta is published
 
 [Unreleased]: https://github.com/itsflaid/devmap/compare/v0.10.0...HEAD
+[0.11.0]: https://github.com/itsflaid/devmap/releases/tag/v0.11.0
 [0.10.0]: https://github.com/itsflaid/devmap/releases/tag/v0.10.0
 [0.9.4]: https://github.com/itsflaid/devmap/releases/tag/v0.9.4
 [0.9.3]: https://github.com/itsflaid/devmap/releases/tag/v0.9.3

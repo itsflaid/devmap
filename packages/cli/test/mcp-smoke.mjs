@@ -53,7 +53,6 @@ try {
     "devmap_trace",
     "devmap_data",
     "devmap_map",
-    "devmap_flow",
     "devmap_routes",
     "devmap_impact",
     "devmap_find",
@@ -61,7 +60,10 @@ try {
   ]) {
     assert.ok(names.includes(expected), `missing tool ${expected}`);
   }
-  assert.ok(!names.includes("devmap_explain"), "devmap_explain must require --allow-ai");
+  assert.equal(names.length, 8, `unexpected tool list: ${names.join(", ")}`);
+  for (const removed of ["devmap_flow", "devmap_explain"]) {
+    assert.ok(!names.includes(removed), `${removed} was removed`);
+  }
 
   const call = async (name, args = {}) => {
     const result = await client.callTool({ name, arguments: args });

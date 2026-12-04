@@ -171,8 +171,8 @@ than a bug to chase.
 file (and every analyzer failure) lands on. It returns an entirely empty
 `FileAnalysis`: no imports, no exports, no symbols. The file still gets
 scanned, hashed, and included in the file index (ch. 1) — it just
-contributes no structural signal to feature detection or the dependency
-graph.
+contributes no structural signal to the dependency graph or the
+operation map.
 
 ## The output shape: `FileAnalysis`
 
@@ -191,10 +191,9 @@ type FileAnalysis = {
 ```
 
 This uniform shape is what lets everything downstream — the dependency
-graph (ch. 9), feature detection (ch. 6), route detection (ch. 3) — stay
+graph (ch. 9), the operation map (ch. 16), route detection (ch. 3) — stay
 agnostic to which analyzer produced a given file's data. Consumers branch on
-`confidence` when it matters (e.g. preferring high-confidence evidence for a
-feature match) but otherwise never need to know which tier ran.
+`confidence` when it matters (e.g. reporting medium or low confidence in a card) but otherwise never need to know which tier ran.
 
 ## `FileRole` — a second, independent classification
 
@@ -207,11 +206,10 @@ dependency on `FileAnalysis` at all.
 This is deliberately a *different* classification from the `FileScope` you
 saw in ch. 1 (`api | ui | database | ...`). `FileScope` is a coarse tag
 computed once inside `projectMap.ts` for high-level filtering. `FileRole` is
-a finer-grained, path-driven classifier consumed heavily by the feature
-detection engine (ch. 6) to answer "is this file architecturally meaningful
-evidence, or is it noise (a test, a doc, a config file)?" via
-`isTechnicalFeatureSource()`. The two systems overlap in intent but aren't
-the same code path — don't assume changing one changes the other.
+a finer-grained, path-driven classifier. It was written for the feature
+detection engine, which 0.11 removed, so it is exported from
+`analyzers/analysis` but no other code calls it today. The two systems overlap
+in intent but aren't the same code path.
 
 Role priority is checked top to bottom, first match wins — the doc comment
 at the top of the file states the order explicitly:
@@ -231,7 +229,5 @@ that's why it has to run *after* `api-handler`, `landing-ui`, and
 
 - Ch. 1 for how `scanFiles`' deterministic ordering feeds
   `createProjectFingerprint`
-- Ch. 6 for how `isTechnicalFeatureSource()` (built on `FileRole`) filters
-  evidence during feature detection
 - Ch. 4 for how extractor `supports()`/cascade pattern (same shape as
   `AnalyzerRegistry`) is reused for entity extraction

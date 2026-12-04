@@ -1,5 +1,7 @@
 # Index — isi dari setiap file
 
+> **Catatan 0.11:** fitur (feature detection), `flows`, `devmap explain` dan context builder sudah dihapus. Bab 6, 8 dan 10 dihapus; bagian di bab lain yang membahas fitur, flow atau explain sudah usang. Versi Inggris di `docs/guide/` sudah diperbarui dan menjadi acuan (operation map ada di bab 16).
+
 `README.md` adalah pintu masuk (filosofi, urutan baca, tautan cepat).
 File ini adalah tabel referensi: satu paragraf nyata per file `.md` di folder
 ini, jadi kamu bisa menemukan bab yang tepat tanpa harus membuka lima file
@@ -66,15 +68,6 @@ signal), lalu menelusuri `FEATURE_SIGNALS`/`SERVICES`/
 Bab paling singkat secara sengaja — sekaligus berfungsi sebagai tutorial
 "cara menambahkan signal provider baru."
 
-### `06-feature-detection-engine.md`
-Membahas `featureDetector.ts`, file terbesar dan paling banyak dirujuk di
-kode sumber. Menelusuri keempat sumber bukti yang memberi makan `detectFeatures()`
-(berbasis file-role, berbasis registry-keyword, berbasis capability,
-berbasis entity), model ownership yang memutuskan apakah sebuah entity
-menjadi fitur tersendiri atau digabung ke dalam tujuan parent sebagai
-"anak benar," helper tiering file dan entry-point-scoring yang digunakan oleh setiap
-sumber bukti, dan subsistem semantic-role autentikasi — potongan
-logika yang paling banyak dirujuk silang di seluruh panduan.
 
 ### `07-capability-detection.md`
 Membahas `capabilityDetector.ts`. Menjelaskan dua pass deteksi (CRUD
@@ -86,15 +79,6 @@ pencarian, dan perbaikannya (hanya API-routes, per-signal `minimumMatches`)
 dijelaskan dengan penalaran utuh. Menandai adanya `singularize()` kedua yang
 independen dan diam-diam berbeda dari yang di bab 4.
 
-### `08-similarity-and-merge.md`
-Membahas `featureSimilarity.ts`/`featureMerge.ts` — mesin tunggal yang dilalui
-setiap keputusan merge fitur di kode sumber (berbasis role, berbasis
-signal, berbasis capability, berbasis entity, *dan* yang di-infer oleh AI). Menjelaskan empat faktor similarity berbobot (tumpang tindih Jaccard
-file/term/entity ditambah similarity nama trigram), kenapa aturan merge
-"nama yang pertama kali ditemui menang," dan tabel merge field-per-field
-(kenapa `purpose` kadang ditimpa dan `confidence` tidak pernah turun). Juga mencatat
-fungsi fingerprinting yang belum digunakan yang disimpan untuk lapisan persistensi
-lintas-run di masa depan.
 
 ### `09-dependency-graph-and-flows.md`
 Membahas `analyzers/graph/` ditambah setengah bagian generasi flow dari
@@ -106,14 +90,6 @@ generator flow di balik `devmap flow` (`generateFeatureFlows`, berbasis narasi;
 kedua yang diimplementasi secara independen hanya digunakan untuk
 analisis dampak perubahan.
 
-### `10-frontend-page-features.md`
-Membahas `frontendFeatureDetector.ts`. Menjelaskan bug nyata yang module ini
-ada untuk mencegah (proyek yang punya satu tabel database sekalipun tidak akan pernah
-menjangkau tier fallback route-hint, jadi fitur halaman pure frontend-only tidak akan
-muncul), lima pola regex yang digunakan untuk mendeteksi
-client-side route di React Router/Vue Router/svelte-spa-router, dan
-aturan "ownership" — sebuah file hanya menjadi bagian dari fitur jika *setiap* file
-yang mengimpornya juga berada di dalam batas fitur tersebut.
 
 ### `11-ai-domain-inference.md`
 Membahas `analyzers/inference/` — satu-satunya langkah pipeline yang menyentuh
@@ -125,7 +101,7 @@ mempercayai bukti itu di atas penamaan, caching SHA-256 untuk
 stabilitas antar-run, dan kenapa setiap kegagalan degradasi ke `null` alih-alih
 melempar error.
 
-### `12-ai-provider-and-context-builder.md`
+### `12-ai-providers.md`
 Membahas `ai/` secara lengkap — `GroqClient`/`OpenRouterClient`, template prompt,
 dan mesin retrieval ~925 baris di balik `devmap explain`. Menjelaskan
 rantai model-fallback Groq dan penanganan 429/5xx/model-decommissioned

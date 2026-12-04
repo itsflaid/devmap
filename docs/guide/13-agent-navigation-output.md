@@ -4,7 +4,7 @@
 
 Everything in chapters 1–12 builds a `ProjectMap` in memory. This chapter
 is where that data actually becomes the files an AI coding agent reads:
-`.devmap/index.json`, `.devmap/areas/*.md` and `.devmap/features/*.json`. The
+`.devmap/index.json` and `.devmap/areas/*.md`. The
 operation cards (ch. 16) are not written as files; `index.json` says how to ask for
 them, and the area files list them one per line. If `docs/generated-files.md`
 tells you *what* these files contain, this chapter explains *how* they're
@@ -19,67 +19,27 @@ first), the project `notes`, and the `trace`/`data` commands and MCP tool names.
 Each area adds its name, operation count, up to 5 written models and the path of
 its file (`writeAreaFiles()` in `cache/areaFiles.ts`). Old `.md` files in
 `.devmap/areas/` are removed first, so a renamed area leaves nothing behind.
-The section is left out when no operation was found, and the instructions then fall back to
-feature maps only.
+The section is left out when no operation was found, and the instructions then say to
+open the `entryPoints` and `criticalFiles` listed in the file.
 
 The cards stay in the snapshot on purpose. A project with 400 operations carries
 hundreds of kilobytes of cards, and an agent needs one or two of them for a task.
 
-## Two views of the same features, at two granularities
+## No feature maps
 
-`writeAgentNavigationFiles()` produces one lightweight pointer per feature
-(inside `index.json`) and one detailed map per feature (`features/<id>.json`)
-— deliberately different shapes for a "browse, then drill in" navigation
-pattern:
-
-```ts
-type AgentFeatureIndex = {
-  id: string; name: string; summary: string;
-  keywords: string[]; criticalFiles: string[]; map: string; // pointer to the detail file
-};
-```
-
-vs. the full feature map, which additionally carries `entryPoints`,
-`relatedFiles` (every file, each with its own inferred `role` string),
-optional `flow` steps, up to 12 `keywords`, `confidence`, and —
-the field actually meant to be read top-to-bottom — `sourcePriority`.
-
-### `featureId()` and a dedup safety net
-
-Feature names become slugs (`"Checklist Item Management"` →
-`"checklist-item-management"`) via a straightforward lowercase-and-hyphenate
-transform. The dedup step existing at all is a direct acknowledgment that
-two differently-capitalized or differently-punctuated names can collide
-on the same slug — first-seen wins, same stability principle ch. 8 used
-for feature identity.
-
-Before writing new feature files, every existing `.json` under
-`.devmap/features/` is deleted (`removeStaleFeatureMaps`) — this is what
-keeps a renamed or removed feature from leaving an orphaned, stale file
-behind after a re-analyze.
-
-### `sourcePriority` — yet another file-ordering formula
-
-Within one feature's detail map, `sourcePriority` orders that feature's
-own files by: is it an entry point (first), then its original position in
-`feature.files` (preserves whatever order upstream detection produced),
-then `fileIndex[path].importance` descending (ch. 1), then alphabetical as
-a final tiebreak. This is deliberately simple compared to the next section
-— it only needs to order files *within* an already-scoped feature, not
-decide which files across the whole project matter most.
+Before 0.11 `writeAgentNavigationFiles()` also wrote one `features/<id>.json` per
+feature, with `sourcePriority` for reading order. Features are gone. The function
+now removes a leftover `.devmap/features/` folder (older versions wrote it) and
+writes the area files and `index.json`.
 
 ## `selectIndexCriticalFiles` — the "start here" ranking for the whole project
 
 This is the one every AI agent actually hits first, and it's the most
 elaborate ranking formula in the codebase — worth understanding in full
-since it's a genuinely different computation from anything in ch. 1 or
-ch. 6, not a restatement of them.
+since it's a genuinely different computation from anything in ch. 1,
+not a restatement of it.
 
-**Candidates** are pooled from everywhere a file could plausibly be
-important: all entry points, every feature's entry point(s) and files
-(skipping the `Documentation` feature specifically — it would otherwise
-flood this list with docs, which have their own separate treatment), every
-flow's entry point and step files, and every already-computed critical
+**Candidates** are the entry points and every already-computed critical
 file from ch. 1. That pool is filtered to exclude `test`/`docs`-scoped
 files, then ranked by `calculateStartHereScore()`:
 
@@ -88,9 +48,6 @@ return (entryIndex >= 0 ? 1_000_000 - entryIndex * 10_000 : 0)  // being a known
   + commandBonus            // +500 if FileScope === "cli"
   + commandPathBonus        // +300 if path matches /commands?/
   + entryProximityBonus     // up to +200, decaying by 60 per BFS hop from the nearest entry point
-  + flowOwnership * 120     // number of flows this file appears in
-  + featureOwnership * 100  // number of features this file is an entry point for
-  + (metadata?.featureRefs.length ?? 0) * 40
   + (metadata?.importance ?? 0);  // ch. 1's score, as a final small nudge
 ```
 
@@ -122,8 +79,7 @@ Ch. 1 mentioned `ProjectMap.agentInstructions` — a structured object
 "Read this file first. For work on an endpoint, procedure, page, server
 action or data model, ask the operation map before opening files:
 `devmap trace <route, id or file>` and `devmap data <Model>` ... For anything
-the map does not cover, pick a feature by keywords, open its feature map,
-then inspect only source files listed in sourcePriority. ..."
+the map does not cover, open the entryPoints and criticalFiles above. ..."
 ```
 
 These are **two separate fields, in two separate output files, with two
@@ -139,7 +95,7 @@ different levels of the output — one structured and machine-parseable
 `projectTypes` array (ch. 14 — plural, since ch. 3's framework detection
 can legitimately find both a frontend and backend in one scan) into a
 sentence: `"DevMap is a TypeScript monorepo containing a Node.js CLI and
-web application. Main capabilities: ..."`. `describeProjectKind()` handles
+web application. Main areas: ..."`. `describeProjectKind()` handles
 one, two, or many detected types with different grammar (`"centered on a
 Node.js CLI"` for a single CLI-only project vs. an Oxford-comma-joined list
 for several) — small, but it's the difference between the summary reading

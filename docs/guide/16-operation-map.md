@@ -2,14 +2,15 @@
 
 **Source:** `packages/cli/src/analyzers/operations/`
 
-Features group files by area. The operation map answers a narrower question: what
-happens when one thing is triggered. It produces one card per endpoint, tRPC
-procedure, page and server action, stored in the snapshot as `operations`.
+The operation map answers the question: what happens when one thing is triggered.
+It produces one card per endpoint, tRPC procedure, page, server action, CLI
+command and exported function, stored in the snapshot as `operations`. Since 0.11
+it is the only map: features were removed.
 `devmap trace` and `devmap data` read it ([command notes](./commands/10-trace-data.md)).
 
-The pipeline calls `buildOperationMap()` after feature detection (ch. 1). It takes
+The pipeline calls `buildOperationMap()` after the capability step (ch. 1). It takes
 the scanned files, the detected routes, the dependency graph and its import
-resolver, and the Prisma model names. It does not use features.
+resolver, the Prisma model names and the package entry files.
 
 ## Layout
 
@@ -24,7 +25,9 @@ resolver, and the Prisma model names. It does not use features.
 | `dataAccess.ts`, `filterKeys.ts` | Recognize queries and read their filter keys |
 | `errorCodes.ts` | The status or code a node answers with |
 | `clientCalls.ts`, `callers.ts`, `directives.ts` | Who calls an operation, and from which pages |
+| `fallback.ts` | Commands (commander chains) and exported functions, used only when nothing answers requests |
 | `areas.ts` | Which group each operation belongs to |
+| `diagram.ts` | `trace --diagram`: a card as a Mermaid sequence diagram |
 | `query.ts`, `format.ts` | Lookups and the text of a card |
 | `types.ts` | `OperationMap`, `Operation`, `DataAccess`, `Guard` |
 
@@ -108,6 +111,23 @@ A check or call has a `line` when it is written in the operation's own file. A
 wrapper, router middleware, a layout or a guard decorator is not, so it has none:
 those run before the handler or in an order this reading does not know. For `check
 in handler` the line is the first refusal.
+
+## Commands and exports
+
+A CLI and a library have no requests, so `fallback.ts` reads what they do offer. It
+runs only when the map has no endpoint, procedure, page or action.
+
+- **Commands** come from commander chains: `.command("x").action(handler)`,
+  `new Command("x")` and `.name("x")`. A subcommand is named after its parent
+  (`config model`). A name or parent that is not a literal or constant is skipped,
+  not guessed.
+- **Exports** come from the `main` entries of `package.json`, followed through
+  re-exports. More than 200 is a dump of a barrel file, not an API, so none are
+  listed and `OperationMap.limits` says so.
+
+`answersRequests` and `lacksCheck` keep "no check found" off these cards: a command
+is not public because it has no guard. Commands and exports are area `commands` and
+`exports`, or `other` when alone.
 
 ## Areas
 

@@ -3,7 +3,7 @@ import { DevmapError } from "../utils/errors.js";
 import type { AiClient } from "./types.js";
 import { PROVIDERS } from "./registry.js";
 
-export type AiTask = "analyze" | "flowNarration" | "explain";
+export type AiTask = "analyze";
 export type ProviderInspection = { reachable: true; modelAvailable: boolean };
 
 export function createAiClient(config: DevmapConfig): AiClient {

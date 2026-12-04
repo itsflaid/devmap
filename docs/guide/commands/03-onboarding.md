@@ -42,37 +42,28 @@ injected) default straight to English without asking — the same
 "never block a non-interactive caller on a question it can't answer"
 principle `init.ts` follows for provider/API-key resolution.
 
-## The six-section Markdown structure
+## The Markdown structure
 
 `buildOnboardingMarkdown()` assembles, in order: title + tagline + stack
 line → optional stale warning → **What this is** (`model.whatThisIs`,
-prose) → **How it works** (`model.howItWorks`, rendered as a numbered
-list) → **What's inside** (a Markdown table from `model.features`, one row
-per feature) → **Start here** (a Markdown table from `model.startHere`,
-`# | File | Why read this`) → **Key flows** (see below) → a static
-**Go deeper** command reference. Every section header, table header, and
-footer line branches on `lang` independently — this file has its own
-complete Indonesian/English text, parallel to (but separate from) ch. 15's
-own bilingual branching in the model-building step.
-
-### Key flows: rendered directly from the snapshot, not rebuilt
-
-```ts
-const topFlows = flows.filter((f) => f.steps.length > 1).slice(0, 3);
-```
-
-This reads `snapshot.flows` — ch. 9's `generateMinimalFlows` output —
-directly, formatting each as a small box-drawing tree (`├─`/`└─` prefixes)
-rather than deriving anything new. Flows with only a single step are
-filtered out here specifically because a one-step "flow" reads as noise in
-a guide meant to orient a newcomer, even though a single-step entry might
-still be technically valid data from ch. 9.
+prose) → **How it works** (`model.howItWorks`, a numbered list) → **Areas**
+(a table from `model.areas`: operations, written models, operations with no
+check found) → **Trace these first** (`model.traceFirst`, ready-to-run
+`devmap trace` commands) → **Start here** (a table from `model.startHere`,
+`# | File | Why read this`) → **What the map can't see** (`model.mapLimits`)
+→ a static **Go deeper** command reference. The areas, trace-first and limits
+sections are left out when the project has no operations. Every section
+header, table header, and footer line branches on `lang` independently — this
+file has its own complete Indonesian/English text, parallel to (but separate
+from) ch. 15's own bilingual branching in the model-building step. Before
+0.11 the guide had a "What's inside" feature table and a "Key flows" section;
+both went away with features and flows.
 
 ### `Go deeper`: a hardcoded list that needs manual upkeep
 
 ```ts
 const AVAILABLE_COMMANDS = new Set([
-  "init", "analyze", "onboarding", "config", "doctor", "map", "flow", "explain",
+  "init", "analyze", "onboarding", "config", "doctor", "map", "trace", "data", ...
 ]);
 ```
 
@@ -94,7 +85,7 @@ as part of the `--json` payload) with a note suggesting the flag. With
 `--write`, the same Markdown is saved to `ONBOARDING.md` at the project
 root — always that exact filename, not configurable. The `--json` payload
 (`OnboardingGuide`) exposes both the **structured** `OnboardingModel`
-fields individually (`tagline`, `howItWorks`, `features`, `startHere`,
+fields individually (`tagline`, `howItWorks`, `areas`, `startHere`,
 ...) *and* the fully rendered `markdown` string in the same response — a
 caller can consume whichever shape it needs without re-deriving one from
 the other.
@@ -104,4 +95,4 @@ the other.
 - Ch. 15 for `buildOnboardingModel` and everything that decides the
   narrative content this file only formats
 - Ch. 14 for `readSnapshotOrThrow`/`isSnapshotStale`
-- Ch. 9 for `snapshot.flows`, rendered directly by `renderKeyFlows`
+- Ch. 16 for the operation map behind `areas` and `traceFirst`

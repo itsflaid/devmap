@@ -50,10 +50,10 @@ export function registerPrompts(server: McpServer): void {
       `I want to make this change: ${change}`,
       "",
       "Plan it with DevMap before editing anything:",
-      "1. Call devmap_find with the key terms of the change to locate the relevant features, files and routes; devmap_overview lists the areas.",
+      "1. Call devmap_find with the key terms of the change to locate the relevant operations, files and routes; devmap_overview lists the areas.",
       "2. Call devmap_map on the most relevant area (or file) to see its operations and what reads the file.",
       "3. If it touches a request, procedure, page or action, call devmap_trace with diagram: true; for a data model, call devmap_data.",
-      "4. For every file you expect to modify, call devmap_impact with depth 2 and note the dependents, affected features and critical dependents.",
+      "4. For every file you expect to modify, call devmap_impact with depth 2 and note the dependents, affected operations and critical dependents.",
       "5. If a result reports snapshot.stale = true, call devmap_analyze and repeat the affected steps.",
       "",
       "Then give me a plan: the files to change and why, what else could break (from devmap_impact), the tests to run or add, and any risks. Do not edit code until I approve the plan."

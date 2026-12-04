@@ -3,7 +3,7 @@ import type { DomainInferenceResult } from "./domainInference.js";
 export type DomainEvidence = {
   projectName: string;
   entityNames: string[];
-  featureNames: string[];
+  areaNames: string[];
   routePaths: string[];
   capabilityKinds: string[];
 };
@@ -56,13 +56,13 @@ function claimTokens(text: string): string[] {
 
 /**
  * The model only sees entity names and capability kinds, so a domain that shares no
- * word with the entities, routes or features of the project is a guess, not an inference.
+ * word with the entities, routes or areas of the project is a guess, not an inference.
  */
 export function groundDomain(result: DomainInferenceResult, evidence: DomainEvidence): DomainGrounding {
   const known = new Set(tokenize([
     evidence.projectName,
     ...evidence.entityNames,
-    ...evidence.featureNames,
+    ...evidence.areaNames,
     ...evidence.routePaths,
     ...evidence.capabilityKinds
   ].join(" ")));

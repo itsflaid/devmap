@@ -110,7 +110,6 @@ export async function inspectSnapshot(projectRoot: string): Promise<SnapshotStat
       || !Array.isArray(parsed.criticalFiles)
       || !Array.isArray(parsed.routes)
       || !Array.isArray(parsed.apiRoutes)
-      || !Array.isArray(parsed.features)
     ) {
       return { status: "corrupt", error: "Snapshot is missing required fields." };
     }
@@ -138,21 +137,18 @@ function normalizeSnapshotDefaults(snapshot: Record<string, unknown>): void {
   if (!isRecord(snapshot.agentInstructions)) {
     snapshot.agentInstructions = {
       navigationPolicy: "index-first",
-      defaultMode: "feature-map-first",
+      defaultMode: "file-index-first",
       maxInitialFiles: 3,
       missingSnapshotAction: "run-devmap-analyze",
       staleSnapshotAction: "run-devmap-analyze-fresh",
-      fallbackRule: "Read snapshot.json only when index.json and feature maps are insufficient; inspect extra source only when exact implementation is required."
+      fallbackRule: "Read snapshot.json only when index.json is insufficient; inspect extra source only when exact implementation is required."
     };
   } else if (snapshot.agentInstructions.navigationPolicy === "snapshot-first") {
     snapshot.agentInstructions.navigationPolicy = "index-first";
-    snapshot.agentInstructions.defaultMode = "feature-map-first";
-    snapshot.agentInstructions.fallbackRule = "Read snapshot.json only when index.json and feature maps are insufficient; inspect extra source only when exact implementation is required.";
+    snapshot.agentInstructions.defaultMode = "file-index-first";
+    snapshot.agentInstructions.fallbackRule = "Read snapshot.json only when index.json is insufficient; inspect extra source only when exact implementation is required.";
   }
 
-  if (!Array.isArray(snapshot.flows)) {
-    snapshot.flows = [];
-  }
   if (!isRecord(snapshot.onboarding)) {
     snapshot.onboarding = { recommendedPath: [] };
   }
@@ -193,30 +189,9 @@ function normalizeSnapshotDefaults(snapshot: Record<string, unknown>): void {
     }
     if (!Array.isArray(entry.symbols)) entry.symbols = [];
     if (typeof entry.scope !== "string") entry.scope = "unknown";
-    if (!Array.isArray(entry.featureRefs)) entry.featureRefs = [];
     if (!Array.isArray(entry.searchTerms)) entry.searchTerms = [];
     if (!Array.isArray(entry.topFunctions)) entry.topFunctions = [];
     if (typeof entry.importance !== "number") entry.importance = 0;
-  }
-
-  for (const feature of snapshot.features as unknown[]) {
-    if (!isRecord(feature)) {
-      continue;
-    }
-
-    if (typeof feature.purpose !== "string") {
-      feature.purpose = typeof feature.name === "string"
-        ? `Identifies ${feature.name.toLowerCase()} capability in the project.`
-        : "Identifies a project capability.";
-    }
-    if (!Array.isArray(feature.files)) feature.files = Array.isArray(feature.evidence) ? feature.evidence : [];
-    if (!Array.isArray(feature.entryPoints)) feature.entryPoints = [];
-    if (typeof feature.entryPoint !== "string") delete feature.entryPoint;
-    if (!Array.isArray(feature.businessFlow)) feature.businessFlow = [];
-    if (!Array.isArray(feature.searchTerms)) feature.searchTerms = [];
-    if (!["high", "medium", "low"].includes(String(feature.confidence))) {
-      feature.confidence = "medium";
-    }
   }
 }
 

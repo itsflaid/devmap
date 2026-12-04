@@ -12,7 +12,6 @@ import {
   detectFrameworks
 } from "../src/analyzers/detectors/frameworkDetector.js";
 import { detectRoutes } from "../src/analyzers/detectors/routeDetector.js";
-import { detectFeatures } from "../src/analyzers/features/featureDetector.js";
 import { createProjectMap } from "../src/analyzers/pipeline/projectMap.js";
 import { detectExternalServices } from "../src/analyzers/detectors/serviceDetector.js";
 import {
@@ -385,81 +384,17 @@ test("service detector detects HTTP API providers without package dependencies",
   }
 });
 
-test("feature detection keeps documentation and landing UI out of technical features", () => {
-  const files = [
-    createScannedFile("README.md", "Authentication login session Groq Stripe upload email"),
-    createScannedFile("PRD.md", "Authentication roadmap and payment requirements"),
-    createScannedFile("docs/auth.md", "How login and sessions should work"),
-    createScannedFile(
-      "apps/web/src/components/landing/HeroSection.astro",
-      "<h1>AI authentication and payment project mapping</h1>"
-    ),
-    createScannedFile(
-      "packages/cli/src/ai/groq.ts",
-      'import type { AiClient } from "./types.js"; export class GroqClient {}'
-    ),
-    createScannedFile(
-      "packages/cli/src/ai/openrouter.ts",
-      'import type { AiClient } from "./types.js"; export class OpenRouterClient {}'
-    ),
-    createScannedFile(
-      "packages/cli/src/ai/contextBuilder.ts",
-      'const aliases = ["auth", "login", "session", "jwt"]; export function buildContext() {}'
-    ),
-    createScannedFile(
-      "packages/cli/src/ai/snapshotEnrichment.ts",
-      'const prompt = "Prefer auth provider config, middleware guard, session provider, and nextauth examples"; export function enrich() {}'
-    ),
-    createScannedFile(
-      "packages/cli/src/index.ts",
-      'import { Command } from "commander"; export const program = new Command();'
-    ),
-    createScannedFile(
-      "packages/cli/src/commands/onboarding.ts",
-      'const example = "Authentication flow"; export function onboardingCommand() {}'
-    ),
-    createScannedFile(
-      "packages/cli/src/analyzers/projectMap.ts",
-      'import { scanFiles } from "./fileScanner.js"; export function createProjectMap() {}'
-    ),
-    createScannedFile(
-      "packages/cli/src/cache/snapshot.ts",
-      'export async function saveSnapshot() {}'
-    ),
-    createScannedFile(
-      "packages/cli/src/commands/analyze.ts",
-      'export async function analyzeCommand() {}'
-    )
-  ];
-
-  const { features } = detectFeatures(files, {}, []);
-  const names = features.map((feature) => feature.name);
-
-  assert.ok(names.includes("AI Integration"));
-  assert.ok(names.includes("CLI Commands"));
-  assert.ok(names.includes("Documentation"));
-  assert.ok(names.includes("Web Landing"));
-  assert.ok(!names.includes("Authentication"));
-  assert.ok(!names.includes("Payments"));
-  assert.ok(!names.includes("File Upload"));
-
-  const aiFeature = features.find((feature) => feature.name === "AI Integration");
-  assert.ok(aiFeature?.files.includes("packages/cli/src/ai/groq.ts"));
-  assert.ok(aiFeature?.files.includes("packages/cli/src/ai/openrouter.ts"));
-  assert.ok(aiFeature?.files.every((path) => path.startsWith("packages/cli/src/ai/")));
-});
-
 test("project map summarizes a Next.js fixture", async () => {
   const projectMap = await createProjectMap(nextFixture);
 
-  assert.equal(projectMap.version, "1");
+  assert.equal(projectMap.version, "2");
   assert.deepEqual(projectMap.agentInstructions, {
     navigationPolicy: "index-first",
     defaultMode: "operation-map-first",
     maxInitialFiles: 3,
     missingSnapshotAction: "run-devmap-analyze",
     staleSnapshotAction: "run-devmap-analyze-fresh",
-    fallbackRule: "Ask the operation map first (devmap trace, devmap data), then index.json and feature maps. Read snapshot.json only when those are insufficient; inspect extra source only when exact implementation is required."
+    fallbackRule: "Ask the operation map first (devmap trace, devmap data), then index.json and the area files. Read snapshot.json only when those are insufficient; inspect extra source only when exact implementation is required."
   });
   assert.match(projectMap.fingerprint, /^[a-f0-9]{32}$/);
   assert.equal(projectMap.framework, "nextjs");
@@ -496,7 +431,13 @@ test("project map summarizes a Next.js fixture", async () => {
       methods: ["GET"]
     }
   ]);
-  assert.ok(projectMap.features.some((feature) => feature.name === "Authentication"));
+  assert.deepEqual(
+    projectMap.operations?.operations.map((operation) => [operation.id, operation.file]).sort(),
+    [
+      ["GET /api/session", "app/api/session/route.ts"],
+      ["PAGE /", "app/page.tsx"]
+    ]
+  );
   assert.deepEqual(projectMap.fileIndex["app/page.tsx"].imports, ["lib/auth.ts"]);
   assert.ok(projectMap.fileIndex["lib/auth.ts"].exportedSymbols.includes("getSession"));
   assert.deepEqual(
@@ -514,38 +455,17 @@ test("project map summarizes a Next.js fixture", async () => {
   assert.equal(projectMap.fileIndex["lib/auth.ts"].scope, "service");
   assert.ok(projectMap.fileIndex["lib/auth.ts"].purpose?.includes("lib/auth.ts"));
   assert.ok(projectMap.fileIndex["lib/auth.ts"].searchTerms.includes("auth"));
-  assert.ok(projectMap.fileIndex["lib/auth.ts"].featureRefs.includes("Authentication"));
   assert.ok(projectMap.fileIndex["lib/auth.ts"].importance > 0);
   assert.ok(projectMap.criticalFiles.some((file) =>
     file.path === "lib/auth.ts"
     && file.score > file.referencedBy
     && file.reasons.includes("core project concern")
   ));
-  const authentication = projectMap.features.find((feature) => feature.name === "Authentication");
-  assert.ok(authentication);
-  assert.equal(authentication.confidence, "high");
-  assert.equal(authentication.entryPoint, "app/api/session/route.ts");
-  assert.ok(authentication.purpose.toLowerCase().includes("authentication"));
-  assert.ok(authentication.searchTerms.includes("auth"));
-  assert.ok(authentication.businessFlow.length >= 3);
-  assert.equal(authentication.businessFlow[0], "Start at app/api/session/route.ts.");
-  assert.ok(projectMap.flows.some((flow) =>
-    flow.name === "Authentication flow"
-    && flow.confidence === "high"
-    && flow.steps.length > 0
-  ));
-  const sessionFlow = projectMap.flows.find((flow) => flow.name === "Request /api/session");
-  assert.ok(sessionFlow);
-  assert.equal(sessionFlow.type, "request");
-  assert.equal(sessionFlow.entryPoint, "app/api/session/route.ts");
-  assert.deepEqual(
-    sessionFlow.steps.map((step) => step.file),
-    ["app/api/session/route.ts", "lib/auth.ts", "lib/db.ts"]
-  );
-  assert.deepEqual(projectMap.changeImpact["lib/auth.ts"].impacts.sort(), [
-    "Authentication",
-    "Authentication flow",
-    "Request /api/session"
+  assert.deepEqual(projectMap.changeImpact["app/api/session/route.ts"].impacts, ["GET /api/session"]);
+  assert.deepEqual(projectMap.changeImpact["lib/auth.ts"].impacts, []);
+  assert.deepEqual(projectMap.changeImpact["lib/auth.ts"].dependents.sort(), [
+    "app/api/session/route.ts",
+    "app/page.tsx"
   ]);
   assert.ok(projectMap.onboarding.recommendedPath.includes("package.json"));
   assert.ok(projectMap.onboarding.recommendedPath.includes("app/page.tsx"));
@@ -623,20 +543,12 @@ test("project map summarizes an Express fixture", async () => {
       handler: "src/routes/payments.ts"
     }
   ]);
-  const paymentsFlow = projectMap.flows.find((flow) => flow.name === "Request /payments");
-  assert.ok(paymentsFlow);
-  assert.equal(paymentsFlow.type, "request");
   assert.deepEqual(
-    paymentsFlow.steps.map((step) => step.file),
-    ["src/server.ts", "src/routes/payments.ts"]
+    projectMap.operations?.operations.map((operation) => [operation.id, operation.file]),
+    [["GET /payments", "src/routes/payments.ts"]]
   );
-  assert.deepEqual(projectMap.changeImpact["src/routes/payments.ts"].impacts.sort(), [
-    "Payment Management",
-    "Payment Management flow",
-    "Request /payments"
-  ]);
+  assert.deepEqual(projectMap.changeImpact["src/routes/payments.ts"].impacts, ["GET /payments"]);
   assert.ok(projectMap.onboarding.recommendedPath.includes("src/server.ts"));
-  assert.ok(projectMap.features.some((feature) => feature.name === "Payment Management"));
 });
 
 test("snapshot can be saved and read back", async () => {
@@ -746,7 +658,6 @@ test("snapshot inspection rejects invalid fileIndex entries", async () => {
       topFunctions: [],
       lines: 1,
       scope: "ui",
-      featureRefs: [],
       searchTerms: [],
       importance: 0
     };
@@ -756,34 +667,6 @@ test("snapshot inspection rejects invalid fileIndex entries", async () => {
       status: "corrupt",
       error: "fileIndex contains invalid entries."
     });
-  } finally {
-    await rm(projectRoot, { recursive: true, force: true });
-  }
-});
-
-test("feature detection finds Encryption from crypto imports", async () => {
-  const projectRoot = await mkdtemp(join(tmpdir(), "devmap-encryption-test-"));
-
-  try {
-    await writeFile(
-      join(projectRoot, "package.json"),
-      JSON.stringify({ name: "encryption-fixture", dependencies: {} }),
-      "utf8"
-    );
-    await mkdir(join(projectRoot, "lib"), { recursive: true });
-    await mkdir(join(projectRoot, "app"), { recursive: true });
-    await writeFile(
-      join(projectRoot, "lib/encryption.ts"),
-      'import { createCipheriv, createDecipheriv } from "node:crypto";\nexport function encrypt(data: string) { return data; }\n',
-      "utf8"
-    );
-    await writeFile(join(projectRoot, "app/page.tsx"), 'export default function Home() { return <div>Hi</div>; }\n', "utf8");
-
-    const files = await scanFiles(projectRoot);
-    const { features } = detectFeatures(files, {}, []);
-    const names = features.map((f) => f.name);
-
-    assert.ok(names.includes("Encryption"), `Expected "Encryption" in features, got: ${names.join(", ")}`);
   } finally {
     await rm(projectRoot, { recursive: true, force: true });
   }

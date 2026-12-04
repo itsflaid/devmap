@@ -13,8 +13,7 @@ configuration command:
 * `devmap data`
 * `devmap onboarding`
 * `devmap map`
-* `devmap flow`
-* `devmap explain`
+* `devmap flow` (alias of `trace --diagram`)
 * `devmap mcp`
 * `devmap doctor`
 * `devmap config key`
@@ -156,22 +155,18 @@ stored model with `devmap config model <model-id>`.
 * Analyze JS/TS imports, exports, symbols, and functions with `ts-morph`
 * Keep heuristic and fallback analysis for other file types
 * Build a compact file index with purpose, scope, top functions/code symbols,
-  search terms, feature references, and importance
-* Generate minimal high-confidence feature and request/API flows
-* Infer feature entry points and short business flows where possible
+  search terms, and importance
 * Build a lightweight onboarding path and file-level change impact map
 * Build the operation map: one card per endpoint, tRPC procedure, page and
-  server action, read by [`devmap trace`](#devmap-trace) and
+  server action, CLI command and exported function, read by [`devmap trace`](#devmap-trace) and
   [`devmap data`](#devmap-data)
 * Generate architecture overview
-* Generate `.devmap/index.json`, `.devmap/areas/*.md` and
-  `.devmap/features/*.json` for agents
+* Generate `.devmap/index.json`, and `.devmap/areas/*.md` for agents
 * Save snapshot to `.devmap/snapshot.json`
 
 The lightweight index gives agents a concise project summary, an `operations`
 section that says how to query the operation map, and a start-here-oriented
-`criticalFiles` list. Each feature map provides `sourcePriority` for reading
-order and behavioral `flow` steps when enough static evidence exists.
+`criticalFiles` list. Each area file lists its operations, one line each.
 
 The operation map is stored in the snapshot under `operations`. If building it
 fails, analyze still succeeds and the snapshot carries a warning. A warning also
@@ -200,7 +195,6 @@ Terminal Output
 ```txt
 .devmap/index.json
 .devmap/areas/*.md
-.devmap/features/*.json
 .devmap/snapshot.json
 ```
 
@@ -434,7 +428,7 @@ devmap onboarding --json
 ### Responsibilities
 
 * Read `.devmap/snapshot.json`
-* Use `project`, `onboarding.recommendedPath`, `features`, `flows`,
+* Use `project`, `onboarding.recommendedPath`, the operation map areas,
   `criticalFiles`, and `changeImpact`
 * Include a concise project narrative from snapshot facts, with a trimmed
   architecture note when useful
@@ -453,10 +447,9 @@ devmap onboarding --json
 
 1. What this is (tagline + prose)
 2. How it works
-3. What's inside (features)
+3. What's inside (areas)
 4. Start here (ordered reading path)
-5. Key flows
-6. Go deeper (available commands)
+5. Go deeper (available commands)
 
 ### Rules
 
@@ -477,7 +470,7 @@ devmap onboarding --json
 
 ## `devmap map`
 
-Map the project: its areas, one area, one file, or one feature.
+Map the project: its areas, one area, or one file.
 
 ### Purpose
 
@@ -494,7 +487,6 @@ data `devmap analyze` already produced.
 ```bash
 devmap map                    # the areas: operations, what they write, how many have no check found
 devmap map snippets           # one area: its operations, one line each (singular spelling matches too)
-devmap map authentication     # a feature (an exact feature name wins over a looser area spelling)
 devmap map src/lib/auth.ts    # one file (exact path or unambiguous suffix)
 devmap map auth.ts            # suffix match — resolves if only one file matches
 devmap map --json
@@ -503,18 +495,14 @@ devmap map --json
 ### Responsibilities
 
 * Read `.devmap/snapshot.json`
-* Resolve the target as an area name, then a feature name, then an exact
+* Resolve the target as an area name, then an exact
   file path, then an unambiguous filename suffix, in that order
 * File mode: show what the file uses (2 hops) and what uses it (1 hop),
   both directions, cycle-safe
-* Feature mode: show internal structure rooted at the feature's entry
-  point (restricted to the feature's own files), plus what it depends on
-  and is depended on by outside itself
 * Project mode (no target): a table of areas with their operation counts, the
   models they write and how many operations have no check found; the most
   written models; entry points; the project-wide checks that are not followed;
-  and an area-to-model diagram. A project without operations, and `--all`, keep
-  the older feature-clustered view and full file dump
+  and an area-to-model diagram. A project without operations shows entry points, critical files and the largest folders instead. `--all` prints the full file dump
 * Area mode: the area's operations (the lines of `.devmap/areas/<area>.md`),
   the files most of them go through, and an operation-to-model diagram
 * File mode also lists the operations whose code was read from the file
@@ -535,103 +523,17 @@ devmap map --json
 
 ## `devmap flow`
 
-Trace how a feature or API route works end to end. For a route, procedure
-or action, `devmap flow "<operation>"` is the same as
-`devmap trace "<operation>" --diagram`.
-
-### Purpose
-
-`devmap flow` renders the temporal view of a codebase — the ordered
-"what happens in what order" — complementing `devmap map`'s spatial view.
-It should help answer:
-
-> How does this feature work from start to finish?
-
-### Usage
+Alias of `devmap trace "<operation>" --diagram`: draws one endpoint,
+procedure, page or action as a sequence diagram.
 
 ```bash
-devmap flow                    # curated top flows from the snapshot
-devmap flow --all              # uncapped: also medium-confidence features and non-API routes
-devmap flow authentication     # one specific flow (case-insensitive; falls back to the uncapped list when it isn't curated)
+devmap flow "POST /api/snippets"
 devmap flow --json
 ```
 
-### Responsibilities
-
-* Read `.devmap/snapshot.json`
-* Default (no `--all`): render `snapshot.flows` exactly as computed by
-  `devmap analyze` — no re-ranking, no re-scan of disk
-* `--all`: rebuild the flow set from the snapshot's `features`, `routes`,
-  `fileIndex`, and `fileGraph` with lower-confidence features and non-API
-  routes included and no caps — still no re-scan and no re-run of `analyze`
-* Resolve the target against flow names (exact, then a unique partial
-  match; ambiguous or unknown targets are errors with a hint)
-* Per flow, write `.devmap/flows/[name].md` and
-  `.devmap/flows/[name].mermaid`
-* Optional AI narration: when a provider API key is configured, turn the
-  already-verified step list into one short flowing paragraph per flow.
-  Falls back to the plain step list for that flow only if the call fails
-* Print a short index of flows written (name + purpose) when no target and
-  more than one flow is written
-* Warn when the snapshot is stale
-* Emit one structured JSON document when `--json` is passed
-
-### Rules
-
-* Default view stays curated — `snapshot.flows` is already the capped set;
-  `--all` is the only way to reveal the larger pool
-* Narration never re-reads source files — it only sends the structured
-  step list, so the AI call stays small
-* A failed narration on one flow never aborts the whole command
-* Never call AI when no API key is configured — print a single note instead
-
----
-
-## `devmap explain`
-
-Ask what a specific file, feature, or function does. This is DevMap's first
-on-demand, question-driven interaction: everything else ships static
-pre-rendered views, this answers one question about one part of the codebase.
-
-### Purpose
-
-> What does `lib/auth.ts` do? What is `Authentication`? How does
-> `createSession` work?
-
-### Usage
-
-```bash
-devmap explain lib/auth.ts          # file mode
-devmap explain Authentication       # feature mode (if detected)
-devmap explain createSession        # function mode (resolved via topFunctions)
-devmap explain --write <target>     # also persist to .devmap/explain/<name>.md
-devmap explain --json <target>      # machine-readable JSON result
-```
-
-The `<target>` argument is required.
-
-### Responsibilities
-
-* Read `.devmap/snapshot.json`
-* Resolve the target in order: exact feature name → exact file path → unique
-  file-path suffix → unique top-level function name (case-insensitive);
-  ambiguous or unknown targets are errors with a hint
-* Require an AI provider API key — fail fast with `devmap init` guidance when
-  none is configured (no graceful degradation; the answer is the command)
-* Build question context with `buildQuestionContext` (existing keyword /
-  intent / ranking logic, reused unchanged)
-* Stream the prose answer to the terminal when not `--json`
-* Print a `Context files:` line listing which files fed the answer
-* `--write`: persist the answer to `.devmap/explain/<slug>.md`
-* Emit one structured JSON document when `--json` is passed
-
-### Rules
-
-* No caching of explain results
-* Do not catch provider request failures — let them surface loudly through
-  the standard error handler
-* Without `--write`, output is terminal-only — asking a question should not
-  create a permanent artifact every time
+Before 0.11 `flow` listed curated feature flows and `explain` answered
+questions about a file or feature through an AI provider. Both are gone:
+`trace` reads the operation card, and an agent can read the code directly.
 
 ---
 
@@ -642,7 +544,7 @@ can query the project map with tool calls. Full reference: [mcp.md](./mcp.md).
 
 ### Purpose
 
-> Let an agent ask "what does this feature touch?" or "what breaks if I change
+> Let an agent ask "what does this endpoint touch?" or "what breaks if I change
 > this file?" without reading the whole repository first.
 
 ### Usage
@@ -651,7 +553,7 @@ can query the project map with tool calls. Full reference: [mcp.md](./mcp.md).
 devmap mcp                       # serve the project in the current folder
 devmap mcp --root <path>         # serve another project
 devmap mcp --auto-refresh        # rebuild a stale or missing snapshot before answering
-devmap mcp --allow-ai            # let analysis use the AI provider; adds devmap_explain
+devmap mcp --allow-ai            # let analysis use the AI provider
 ```
 
 Clients start it for you; see [mcp.md](./mcp.md#client-setup) for Claude Code,
@@ -660,10 +562,10 @@ Cursor, opencode and Codex.
 ### Responsibilities
 
 * Serve tools over stdio: `devmap_overview`, `devmap_trace`, `devmap_data`,
-  `devmap_map`, `devmap_flow`, `devmap_routes`, `devmap_impact`, `devmap_find`,
-  `devmap_analyze`, and `devmap_explain` (only with `--allow-ai`)
+  `devmap_map`, `devmap_routes`, `devmap_impact`, `devmap_find` and
+  `devmap_analyze`
 * Serve resources (`devmap://snapshot`, `devmap://devmap-md`,
-  `devmap://feature/{id}`) and prompts (`devmap_onboard`, `devmap_plan_change`)
+  `devmap://area/{id}`) and prompts (`devmap_onboard`, `devmap_plan_change`)
 * Answer from `.devmap/snapshot.json`; every result reports `snapshot.stale`
 * Never print to stdout except the protocol stream; logs go to stderr
 
@@ -813,13 +715,12 @@ devmap config model qwen/qwen3.6-27b --local
 
 `auto` restores command-based routing:
 
-* `analyze` / `explain`: primary `openai/gpt-oss-20b` → `qwen/qwen3.6-27b` → `openai/gpt-oss-120b`
-* `flowNarration`: primary `openai/gpt-oss-20b` → `openai/gpt-oss-120b`
+* `analyze`: primary `openai/gpt-oss-20b` → `qwen/qwen3.6-27b` → `openai/gpt-oss-120b`
 
 `--local` writes `.devmap/config.local.json` in the current project instead of
 the global `~/.devmap/config.json`. Only `model` can be set locally: provider
 and API key always stay global and are never read from the project config.
-Existing local model overrides are used by `analyze`, `flow`, and reported by
+Existing local model overrides are used by `analyze` and reported by
 `doctor` as `(project override)`. Without a local override, commands use the
 global model (reported as `(global)`). `.devmap/` is gitignored, so local
 overrides are never committed.
@@ -840,8 +741,7 @@ The typed model is stored as the primary choice and is not silently replaced.
 
 Automatic routing also uses ordered fallback chains:
 
-* `analyze` / `explain`: `qwen/qwen3.6-27b`, then `openai/gpt-oss-120b`
-* `flowNarration`: `openai/gpt-oss-120b`
+* `analyze`: `qwen/qwen3.6-27b`, then `openai/gpt-oss-120b`
 
 DevMap advances after model-unavailable and transient provider responses. For
 rate limits, it first retries the current model three times with exponential
@@ -892,7 +792,6 @@ devmap data <model> --json
 devmap onboarding --json
 devmap map --json
 devmap flow --json
-devmap explain <target> --json
 devmap doctor --json
 devmap config model auto --json
 ```
@@ -928,7 +827,6 @@ They are not part of the current MVP command scope.
 
 | Command           | Purpose                                     |
 | ----------------- | ------------------------------------------- |
-| `devmap features` | Detect implemented project features         |
 | `devmap docs`     | Generate project documentation              |
 | `devmap deadcode` | Detect unused files, exports, and functions |
 | `devmap report`   | Generate project health report              |

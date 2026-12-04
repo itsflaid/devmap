@@ -2,7 +2,7 @@ const DEFAULT_AI_TIMEOUT_MS = 120_000;
 
 /**
  * Abort signal for one chat request. A provider that accepts the connection and
- * never answers would otherwise block `explain`, `flow` and the MCP server forever.
+ * never answers would otherwise block `analyze` and the MCP server forever.
  * `DEVMAP_AI_TIMEOUT_MS` overrides the default.
  */
 export function aiRequestSignal(): AbortSignal {

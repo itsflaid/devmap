@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createProjectMap } from "../src/analyzers/pipeline/projectMap.js";
 import { writeAgentNavigationFiles } from "../src/cache/agentNavigation.js";
 
-test("agent navigation writer creates a compact index and feature maps", async () => {
+test("agent navigation writer creates a compact index and area files", async () => {
   const fixtureRoot = join(
     dirname(fileURLToPath(import.meta.url)),
     "fixtures",
@@ -16,14 +16,15 @@ test("agent navigation writer creates a compact index and feature maps", async (
   const outputRoot = await mkdtemp(join(tmpdir(), "devmap-agent-navigation-"));
 
   try {
+    await mkdir(join(outputRoot, ".devmap", "features"), { recursive: true });
+    await writeFile(join(outputRoot, ".devmap", "features", "old.json"), "{}\n", "utf8");
+
     const snapshot = await createProjectMap(fixtureRoot);
     const result = await writeAgentNavigationFiles(outputRoot, snapshot);
     const index = JSON.parse(await readFile(result.indexPath, "utf8")) as Record<string, unknown>;
-    const features = index.features as Array<{
-      id: string;
-      map: string;
-      criticalFiles: string[];
-    }>;
+    const operations = index.operations as {
+      areas?: Array<{ name: string; operations: number; file: string }>;
+    };
 
     assert.equal(index.generatedAt, snapshot.generatedAt);
     assert.deepEqual(index.entryPoints, snapshot.entryPoints);
@@ -31,8 +32,7 @@ test("agent navigation writer creates a compact index and feature maps", async (
       (index.criticalFiles as string[]).slice(0, snapshot.entryPoints.length),
       snapshot.entryPoints
     );
-    assert.ok(Array.isArray(features));
-    assert.ok(features.length > 0);
+    assert.equal("features" in index, false);
     assert.equal("changeImpact" in index, false);
     assert.deepEqual(index.snapshot, {
       path: ".devmap/snapshot.json",
@@ -40,20 +40,16 @@ test("agent navigation writer creates a compact index and feature maps", async (
     });
     assert.match(String(index.agentInstructions), /Read this file first/);
     assert.match(String(index.agentInstructions), /Do not read snapshot\.json unless/);
+    assert.deepEqual(Object.keys(result).sort(), ["areaPaths", "indexPath"]);
 
-    const authentication = features.find((feature) => feature.id === "authentication");
-    assert.ok(authentication);
-    assert.ok(authentication.map.endsWith("authentication.json"));
-    assert.ok(authentication.criticalFiles.length <= 5);
-
-    const featureMap = JSON.parse(await readFile(
-      join(outputRoot, authentication.map),
-      "utf8"
-    )) as Record<string, unknown>;
-    assert.equal(featureMap.id, "authentication");
-    assert.ok(Array.isArray(featureMap.relatedFiles));
-    assert.ok(Array.isArray(featureMap.sourcePriority));
-    assert.equal("changeImpact" in featureMap, false);
+    assert.ok(operations);
+    assert.ok(operations.areas && operations.areas.length > 0);
+    assert.equal(result.areaPaths.length, operations.areas.length);
+    for (const area of operations.areas) {
+      assert.ok(area.operations > 0);
+      assert.match(await readFile(join(outputRoot, area.file), "utf8"), /\S/);
+    }
+    await assert.rejects(readFile(join(outputRoot, ".devmap", "features", "old.json"), "utf8"));
   } finally {
     await rm(outputRoot, { recursive: true, force: true });
   }
@@ -110,7 +106,6 @@ test("agent navigation identifies a CLI monorepo and prioritizes its main flow",
         summary: string;
       };
       criticalFiles: string[];
-      features: Array<{ id: string; map: string }>;
     };
 
     assert.deepEqual(index.project.projectTypes, ["node-cli"]);
@@ -198,7 +193,6 @@ test("agent navigation describes mixed CLI workspaces without misleading agents"
     const result = await writeAgentNavigationFiles(outputRoot, snapshot);
     const index = JSON.parse(await readFile(result.indexPath, "utf8")) as {
       project: { framework: string; frameworks: string[]; projectTypes: string[] };
-      features: Array<{ id: string; map: string }>;
     };
 
     assert.deepEqual(index.project.projectTypes, ["web-app", "node-cli"]);
@@ -207,23 +201,9 @@ test("agent navigation describes mixed CLI workspaces without misleading agents"
     assert.equal(index.project.framework, "astro");
     assert.deepEqual(index.project.frameworks, ["astro"]);
 
-    const documentation = index.features.find((feature) => feature.id === "documentation");
-    assert.ok(documentation);
-    const documentationMap = JSON.parse(await readFile(
-      join(outputRoot, documentation.map),
-      "utf8"
-    )) as { entryPoints: string[]; sourcePriority: string[] };
-    assert.equal(documentationMap.entryPoints[0], "README.md");
-    assert.equal(documentationMap.sourcePriority[0], "README.md");
-
     const providerPurpose = snapshot.fileIndex["packages/cli/src/ai/provider.ts"]?.purpose ?? "";
     assert.match(providerPurpose, /selects the configured AI provider/i);
     assert.doesNotMatch(providerPurpose, /\bexposes\b/i);
-
-    const aiIntegration = snapshot.features.find((feature) => feature.name === "AI Integration");
-    assert.ok(aiIntegration);
-    assert.match(aiIntegration.businessFlow.join(" "), /groq\.ts/i);
-    assert.match(aiIntegration.businessFlow.join(" "), /openrouter\.ts/i);
 
     const scanner = snapshot.criticalFiles.find((file) =>
       file.path.endsWith("analyzers/engine.ts")

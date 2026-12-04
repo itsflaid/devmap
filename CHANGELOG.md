@@ -26,8 +26,8 @@ All notable changes to DevMap are documented in this file.
 
 - `devmap map` without a target lists the areas of the project with what each writes and how
   many operations have no check found, and `devmap map <area>` lists one area. A file map also
-  names the operations that read the file. Projects without operations, and `--all`, keep the
-  feature-clustered view
+  names the operations that read the file. Projects without operations, and `--all`, show entry
+  points, critical files and the largest folders, or the full file dump
 - `devmap onboarding` shows areas, "Trace these first" (the operation that creates each of the
   most written models) and "What the map can't see" instead of the feature table when the
   project has operations; its JSON gains `areas`, `traceFirst` and `mapLimits`
@@ -35,7 +35,26 @@ All notable changes to DevMap are documented in this file.
   prompts start from the map
 - `devmap init` can replace only its own older block in `AGENTS.md`, after a confirmation; the
   block now starts from `devmap map`, `trace` and `data`, and `index.json` lists `map` and `diagram`
-- `devmap flow "<route>"` for a route, procedure or action is `devmap trace "<route>" --diagram`
+- `devmap flow` is an alias of `devmap trace --diagram`
+- Snapshot schema is `"2"`: a snapshot written by 0.10 is reported as unsupported, run
+  `devmap analyze --fresh`. `changeImpact[file].impacts` and `devmap_impact`'s `affectedOperations`
+  hold operation ids instead of feature names
+- Domain inference keeps only the domain, summary and ownership, and receives the area names; AI
+  enrichment rewrites only file purposes. `--allow-ai` now only lets `devmap_analyze` and
+  `--auto-refresh` use the provider
+- The signal registry holds only service and AI-provider descriptors, and `devmap_find` hits are
+  `operation`, `file` or `route`
+
+### Removed
+
+- Feature detection: `features` and `flows` in the snapshot, `FileIndexEntry.featureRefs`,
+  `.devmap/features/*.json`, the `domainFeatures` the AI used to add, and the "What's inside"
+  and "Key flows" sections of `devmap onboarding`. `devmap map <feature>` is gone; use an area
+- `devmap explain` and the context builder behind it. Ask an agent, or read the card with
+  `devmap trace`
+- The MCP tools `devmap_flow` and `devmap_explain` (8 tools remain, none depends on `--allow-ai`)
+  and the `devmap://feature/{id}` resource, replaced by `devmap://area/{id}`
+- AI flow narration
 
 ### Fixed
 

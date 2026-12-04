@@ -113,8 +113,8 @@ export async function runAnalyze(
 
   output.success("Snapshot saved to .devmap/snapshot.json");
   output.success(navigation.areaPaths.length > 0
-    ? "Agent navigation saved to .devmap/index.json, .devmap/areas/ and .devmap/features/"
-    : "Agent navigation saved to .devmap/index.json and .devmap/features/");
+    ? "Agent navigation saved to .devmap/index.json and .devmap/areas/"
+    : "Agent navigation saved to .devmap/index.json");
   if (snapshot.operations?.operations.length) {
     output.note("Ask the operation map: devmap trace <route or file>, devmap data <Model>");
   }
@@ -218,7 +218,6 @@ function printSnapshot(
   );
   printList("Routes", snapshot.routes.map((route) => `${route.path} -> ${route.file}`));
   printList("External Services", snapshot.externalServices);
-  printList("Features", snapshot.features.map((feature) => feature.name));
 
   if (snapshot.domain) {
     output.section("Domain");

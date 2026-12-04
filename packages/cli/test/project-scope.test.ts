@@ -50,14 +50,11 @@ test("workspace with multiple package manifests does not combine unrelated apps 
     const routePaths = snapshot.routes.map((r) => r.path);
 
     const hasExpressRoute = routePaths.some((p) => p.includes("/health"));
-    const hasNextPage = snapshot.features.some((f) =>
-      f.files.some((file) => file.includes("apps/web"))
-    );
+    const hasNextPage = snapshot.routes.some((route) => route.file.includes("apps/web"));
 
-    // Weak check: only requires that some app's route or feature is detected.
     assert.ok(
       hasExpressRoute || hasNextPage,
-      "At least one app's features should be detected"
+      "At least one app's routes should be detected"
     );
 
     const webFramework = snapshot.framework;

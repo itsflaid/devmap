@@ -7,8 +7,9 @@ import { fileURLToPath } from "node:url";
 import { createProjectMap } from "../src/analyzers/pipeline/projectMap.js";
 import { loadSnapshot, saveSnapshot } from "../src/cache/snapshot.js";
 import { runAnalyze } from "../src/commands/analyze.js";
-import { runFlow } from "../src/commands/flow.js";
+import { flowCommand } from "../src/commands/flow.js";
 import { runMap } from "../src/commands/map.js";
+import { runTrace } from "../src/commands/trace.js";
 import { DevmapError } from "../src/utils/errors.js";
 import { withJsonOutput } from "../src/utils/output.js";
 
@@ -117,51 +118,33 @@ test("runMap writes .devmap/maps by default and reports the paths", async () => 
   }
 });
 
-test("runFlow with write:false and narrate:false is offline, silent, and writes nothing", async () => {
+test("runTrace answers from the saved snapshot, silently and without writing anything", async () => {
   const projectRoot = await projectFromFixture(nextFixture);
-  let configLoaded = false;
 
   try {
     const { value: result, written } = await captureStreams(
-      () => withJsonOutput(() => runFlow(
-        undefined,
-        { projectRoot, write: false, narrate: false },
-        {
-          loadConfig: async () => {
-            configLoaded = true;
-            return null;
-          }
-        }
-      ))
+      () => withJsonOutput(() => runTrace("GET /api/session", { projectRoot, diagram: true }))
     );
 
     assert.equal(result.status, "ok");
-    assert.ok(result.flows.length > 0);
-    assert.ok(result.flows.every((flow) => flow.narrated === false));
-    assert.deepEqual(result.writtenPaths, []);
-    assert.equal(configLoaded, false);
+    assert.deepEqual(result.ids, ["GET /api/session"]);
+    assert.match(result.diagrams?.[0] ?? "", /^sequenceDiagram/);
     assert.deepEqual(written, []);
-    assert.equal(await exists(join(projectRoot, ".devmap", "flows")), false);
+    assert.deepEqual((await readdir(join(projectRoot, ".devmap"))).sort(), ["snapshot.json"]);
   } finally {
     await rm(projectRoot, { recursive: true, force: true });
   }
 });
 
-test("runFlow writes .devmap/flows by default", async () => {
+test("flow is an alias of trace --diagram", async () => {
   const projectRoot = await projectFromFixture(nextFixture);
 
   try {
-    const { value: result } = await captureStreams(
-      () => withJsonOutput(() => runFlow(
-        undefined,
-        { projectRoot },
-        { loadConfig: async () => null }
-      ))
-    );
+    const { written } = await captureStreams(() => flowCommand("GET /api/session", { projectRoot }));
+    const output = written.join("\n");
 
-    assert.equal(result.writtenPaths.length, result.flows.length);
-    const files = await readdir(join(projectRoot, ".devmap", "flows"));
-    assert.ok(files.some((file) => file.endsWith(".md")));
+    assert.match(output, /sequenceDiagram/);
+    assert.match(output, /GET \/api\/session/);
   } finally {
     await rm(projectRoot, { recursive: true, force: true });
   }
@@ -194,7 +177,7 @@ test("runAnalyze with offline:true never touches the AI provider, even when an A
     assert.equal(aiTouched, false);
     assert.equal(snapshot.domain, undefined);
     assert.equal(snapshot.ai, undefined);
-    assert.ok(snapshot.features.length > 0, "static analysis still produces features");
+    assert.ok((snapshot.operations?.operations.length ?? 0) > 0, "static analysis still produces operations");
     assert.deepEqual(written, [], "offline analysis is silent in JSON mode");
     assert.equal(await exists(join(projectRoot, ".devmap", "snapshot.json")), true);
   } finally {

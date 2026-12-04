@@ -20,7 +20,10 @@ export interface OnboardingModel {
   stackLine: string;
   whatThisIs: string;
   howItWorks: ConceptualStep[];
-  features: FeatureSummary[];
+  areas: AreaRow[];               // from the operation map; empty without operations
+  areaTotal: number;
+  traceFirst: TraceFirstItem[];   // operations to run `devmap trace` on first
+  mapLimits: string[];            // what the map does not follow
   startHere: StartHereItem[];
   generatedAt: string;
   isStale: boolean;
@@ -45,7 +48,10 @@ export function buildOnboardingModel(snapshot: ProjectMap, language: OnboardingL
     stackLine: buildStackLine(snapshot),
     whatThisIs: buildWhatThisIs(snapshot, language),
     howItWorks: buildHowItWorks(snapshot, language),
-    features: buildFeatureSummaries(snapshot, language),
+    areas: buildAreas(snapshot),
+    areaTotal: ...,
+    traceFirst: buildTraceFirst(snapshot),
+    mapLimits: buildMapLimits(snapshot, language),
     startHere: buildStartHere(snapshot, language),
     generatedAt: snapshot.generatedAt,
     isStale: false,
@@ -118,24 +124,15 @@ in user" vs. "data can be shared across users") and names actual entities
 to the generic four-step template. This is a real decision tree matched to
 project shape, not string interpolation into one fixed paragraph.
 
-## `isBoilerplatePurpose()` — yet another "is this text generic" check
+## Areas, `traceFirst` and `mapLimits`
 
-```ts
-function isBoilerplatePurpose(purpose: string): boolean {
-  return /\b(exposes|contains project code|identifies .* capability|detected as)\b/i.test(purpose);
-}
-```
-
-`buildFeatureWhat()` uses this to decide whether a feature's existing
-`purpose` string is worth quoting directly in the onboarding narrative, or
-whether it should fall back to a generated `"Handles X for the project."`
-sentence instead. This is conceptually the same problem ch. 8's
-`isGenericPurpose()` solves for feature-merge decisions — **but it's a
-separate function with a separate regex**, not a shared import. If a new
-kind of auto-generated boilerplate purpose gets introduced elsewhere in
-the pipeline, both of these checks would need updating independently for
-the "don't quote generic text as if it were specific" behavior to stay
-consistent everywhere it matters.
+Before 0.11 the model carried `features`. It now carries three fields read from
+the operation map (ch. 16): `areas` (name, operation count, written models and
+operations with no access check found, largest first), `traceFirst` (operations
+that write a model, to run `devmap trace` on) and `mapLimits` (project-wide
+checks the map does not follow, and operations that are only partly followed).
+`mainAreas()` leaves out the catch-all `other`, `commands` and `exports` when
+it picks the areas the tagline and "What this is" name.
 
 ## `buildStartHere()` — a third independent "what to read first" ranking
 
@@ -147,38 +144,30 @@ question:
 | Ranking | Lives in | Answers | Output |
 |---|---|---|---|
 | `rankCriticalFiles()` | ch. 1 | "What are this project's 10 most structurally important files?" | `snapshot.criticalFiles`, shown in CLI output |
-| `selectIndexCriticalFiles()` | ch. 13 | "In what order should an AI agent open files, globally?" | `index.json`'s `sourcePriority` |
+| `selectIndexCriticalFiles()` | ch. 13 | "In what order should an AI agent open files, globally?" | `index.json`'s `criticalFiles` |
 | `buildStartHere()` | this chapter | "What's a good **narrated, reasoned** reading order for a human just joining this project?" | `onboarding.startHere`, each entry with a **prose reason**, not just a score |
 
 `buildStartHere()` seeds its list from a deliberately curated, ordered
-sequence rather than a single scoring formula: the `Authentication`
-feature's entry point first (if one exists — "understand who can access
-what before reading anything else"), then a Prisma schema file if present,
-then the first two global entry points, then one entry point per
-high/medium-confidence feature (excluding Authentication, already added),
-then remaining `criticalFiles` with a reason derived from their
-**`REASON_TAGS`** (ch. 1's `CORE_EXECUTION_RESPONSIBILITY`/
-`CORE_PROJECT_CONCERN` tags, reused directly here via
-`buildCriticalFileReason()`), then finally anything left in
-`onboarding.recommendedPath` (ch. 9) not already included. A `Map` keyed
-by path dedupes across all of these sources, first-added-wins.
+sequence rather than a single scoring formula: the handler of an
+authentication area operation first (if one exists — "understand who can
+access what before reading anything else"), then a Prisma schema file if
+present, then the first two global entry points, then the handlers that write
+the models in `traceFirst`, then the top four `criticalFiles` with a reason
+derived from their **`REASON_TAGS`** (ch. 1's `CORE_EXECUTION_RESPONSIBILITY`/
+`CORE_PROJECT_CONCERN` tags, reused via `buildCriticalFileReason()`), then
+finally anything left in `onboarding.recommendedPath` not already included. A
+`Map` keyed by path dedupes across all of these sources, first-added-wins.
 
 If you're ever asked to change "what file should a newcomer read first,"
 the honest answer is: figure out which of these three functions actually
 produces the output you're looking at, because fixing one won't affect the
 other two.
 
-## `isReadableSourceFile()` — a fourth exclusion filter, narrowly scoped
+## `isReadableSourceFile()` — a narrowly scoped exclusion filter
 
-One more small independent implementation worth flagging on the same
-theme as ch. 6's `classifyFileTier`: `isReadableSourceFile()` excludes
-migrations, `.sql` files, generated code, lockfiles, and images from ever
-appearing in `startHere` — conceptually the same exclusion `classifyFileTier`
-applies via its `"excluded"` tier, but implemented as its own regex list
-here rather than calling into that function. Onboarding output only needs
-a yes/no filter, not the four-way tier classification the feature engine
-needs, so a lighter-weight duplicate was written instead of importing the
-heavier one.
+`isReadableSourceFile()` excludes migrations, `.sql` files, generated code,
+lockfiles and images from ever appearing in `startHere`. Onboarding output
+only needs a yes/no filter, so it is a small regex list of its own.
 
 ## See also
 
@@ -187,7 +176,6 @@ heavier one.
 - Ch. 1 for `REASON_TAGS` and `rankCriticalFiles`, the first of the three
   "start here" rankings
 - Ch. 13 for `selectIndexCriticalFiles`, the second
-- Ch. 8 for `isGenericPurpose`, the sibling of this chapter's
-  `isBoilerplatePurpose`
+- Ch. 16 for the operation map that `areas`, `traceFirst` and `mapLimits` read
 - [`commands/03-onboarding.md`](./commands/03-onboarding.md) for how this
   model actually gets rendered and written to disk by the CLI command

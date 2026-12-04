@@ -6,7 +6,7 @@ This is Step 4 of `createProjectMap` (ch. 1) — the only point in the entire
 pipeline that touches the network. It's also the chapter with the clearest
 example of *why* DevMap treats AI as a careful, evidence-constrained
 enhancement rather than something trusted to reason freely: a naive version
-of this feature gets a specific, predictable class of question wrong, and
+of this step gets a specific, predictable class of question wrong, and
 the current implementation exists to prevent exactly that.
 
 ## The problem: entity names alone lie about domain
@@ -95,13 +95,13 @@ gap in the input.
 
 Every call is cached to `.devmap/domain-cache.json`, keyed on a hash of
 the entire `DomainInferenceInput` — entity names, relations, capabilities,
-technical feature names, route count, framework, ownership pattern,
+area names, route count, framework, ownership pattern,
 cross-user fields, and absent capabilities, all sorted before hashing so
 key order never affects the result:
 
 ```ts
 function hashDomainInput(input: DomainInferenceInput): string {
-  const stable = JSON.stringify({ v: 2, /* ...sorted fields... */ });
+  const stable = JSON.stringify({ v: 4, /* ...sorted fields... */ });
   return createHash("sha256").update(stable).digest("hex").slice(0, 16);
 }
 ```
@@ -109,7 +109,7 @@ function hashDomainInput(input: DomainInferenceInput): string {
 This is a **different hash algorithm** than the MD5 `hashContent()` used
 for the project-wide fingerprint (ch. 1, ch. 14) — worth knowing they're
 two separate mechanisms serving two separate purposes, not one shared
-utility. The `v: 2` field is a schema version baked directly into the
+utility. The `v` field is a schema version baked directly into the
 hashed payload: if the shape of `DomainInferenceInput` ever changes, bump
 that number and every existing cache entry naturally misses (different
 hash for the same underlying data) rather than being read with a stale
@@ -117,11 +117,11 @@ shape.
 
 The comment states the actual motivation plainly:
 
-> This ensures `devmap analyze` is idempotent — feature names don't change
+> This ensures `devmap analyze` is idempotent — the domain summary doesn't change
 > on every run as long as the codebase hasn't changed.
 
 Without this cache, re-running `devmap analyze` on an unchanged project
-could produce a *differently worded* domain summary or feature list every
+could produce a *differently worded* domain summary every
 time (LLMs aren't deterministic even at low temperature), which would be
 actively confusing — a "did something change?" signal with no real change
 behind it. A cache hit skips the LLM call entirely, so an unchanged project
@@ -135,7 +135,7 @@ cache is a stability optimization, not a correctness requirement.
 `inferDomain()` wraps the entire call in a `try/catch` that returns `null`
 on any failure — malformed AI response, network error, unparseable JSON.
 The doc comment: *"AI inference is an enhancement, not a blocker. If it
-fails, return null — the caller still has static features."* This is the
+fails, return null — the caller still has the static map."* This is the
 same graceful-degradation posture ch. 1 described at the pipeline level,
 implemented concretely here: `createProjectMap`'s Step 4 just checks
 `if (result)` before doing anything with it.
@@ -146,31 +146,27 @@ despite being told not to, and every field access is optional-chained with
 a fallback, so a partially-malformed response degrades to `null` rather
 than throwing partway through parsing.
 
-## Feeding results back into the feature list
+## Grounding the answer: `domainGrounding.ts`
 
-`domainFeaturesToFeatureInfo()` converts each AI-suggested feature into a
-`FeatureInfo` with one deliberate detail: `searchTerms` includes the
-AI-provided `relatedEntities`, lowercased. The comment explains exactly
-why this field is populated the way it is — it's what lets ch. 8's
-similarity engine actually recognize an overlap:
+Before 0.11 the AI also proposed *domain features*, which were merged into the
+feature list. That is gone: `DomainInferenceResult` is now `domain`, `summary`,
+`confidence`, `model` and `tokensUsed`, and nothing the model says becomes a
+deterministic fact.
 
-```ts
-// AI returns relatedEntities: ["Plan", "Subscription"]
-// Static feature "Plan Management" has searchTerms: ["plan", "subscription", ...]
-// → entityOverlap / termOverlap high → merged, not duplicated.
-```
-
-AI-inferred features are always assigned `confidence: "medium"` —
-never `"high"` — regardless of how confident the model's own `confidence`
-field claims to be; that field is parsed and clamped into
-`DomainInferenceResult.confidence` but isn't what determines the merged
-feature's confidence level.
+`groundDomain()` checks the answer against what the project actually has. It
+tokenizes the claimed domain, drops filler words ("system", "platform",
+"manage", "user", "auth" and similar), and requires that the rest shares a word
+with the project's name, entity names, area names, route paths or capability
+kinds. A domain that fails, or that has fewer than two checkable words, is
+ignored and `analyze` adds a warning (`AI domain "X" was ignored: no entity,
+route or area in the project supports it`). The AI sees area names instead of
+feature names, so the input is the operation map's own vocabulary.
 
 ## See also
 
 - Ch. 1 for exactly where Step 4 sits in `createProjectMap`'s sequence
 - Ch. 7 for `CapabilityInfo`/`CapabilityKind`, the source of
   `absentCapabilities`
-- Ch. 8 for `mergeDomainFeatures`, which consumes this chapter's output
+- Ch. 16 for the areas the prompt and the grounding check use
 - Ch. 14 for the MD5 vs SHA-256 distinction across the codebase's various
   caches

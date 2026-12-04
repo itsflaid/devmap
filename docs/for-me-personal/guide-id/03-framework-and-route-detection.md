@@ -1,5 +1,7 @@
 # 3. Framework & Route Detection
 
+> **Catatan 0.11:** fitur (feature detection), `flows`, `devmap explain` dan context builder sudah dihapus. Bab 6, 8 dan 10 dihapus; bagian di bab lain yang membahas fitur, flow atau explain sudah usang. Versi Inggris di `docs/guide/` sudah diperbarui dan menjadi acuan (operation map ada di bab 16).
+
 **Source:** `packages/cli/src/analyzers/detectors/`
 
 Ini adalah lapisan yang mengubah tumpukan file yang di-scan menjadi "ini adalah

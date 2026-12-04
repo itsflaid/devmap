@@ -17,19 +17,13 @@ const lines: CodeLine[] = [
   { text: '  "entryPoints": [' },
   { text: '    "apps/extension/src/extension.ts",' },
   { text: '    "apps/web/src/app/layout.tsx"' },
-  { text: "  ]," },
-  { text: '  "features": [' },
-  { text: "    {" },
-  { text: '      "name": "Authentication",' },
-  { text: '      "map": ".devmap/features/authentication.json"' },
-  { text: "    }" },
   { text: "  ]" },
   { text: "}" }
 ];
 
 const files = [
-  { name: "index.json", note: "Start here. How to query the operation map, plus entry points, critical files and features." },
-  { name: "features/*.json", note: "One map per feature, with the files that implement it." },
+  { name: "index.json", note: "Start here. How to query the operation map, plus entry points, critical files and areas." },
+  { name: "areas/*.md", note: "One file per area, one line per operation." },
   { name: "snapshot.json", note: "The full analysis, including every operation card. Agents query it instead of reading it." }
 ];
 ---

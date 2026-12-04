@@ -1,5 +1,7 @@
 # DevMap — Panduan Kontributor & Internals
 
+> **Catatan 0.11:** fitur (feature detection), `flows`, `devmap explain` dan context builder sudah dihapus. Bab 6, 8 dan 10 dihapus; bagian di bab lain yang membahas fitur, flow atau explain sudah usang. Versi Inggris di `docs/guide/` sudah diperbarui dan menjadi acuan (operation map ada di bab 16).
+
 Folder ini menjelaskan **bagaimana DevMap sebenarnya bekerja di balik layar** — mesin
 analisisnya, bukan hanya permukaan CLI-nya. Dokumen ini ditulis untuk dua audiens sekaligus:
 maintainer proyek yang sedang mempelajari ulang sebuah module enam minggu setelah menulisnya,
@@ -46,13 +48,13 @@ Baca secara berurutan untuk pertama kali; gunakan sebagai referensi setelah itu.
 3. [Framework & Route Detection](./03-framework-and-route-detection.md) — deteksi framework berbasis dependency, ekstraksi route per-framework (7 framework), deteksi database & service
 4. [Entity Extraction](./04-entity-extraction.md) — strategi extractor (Prisma → SQL → route fallback) dan graf hubungan entity
 5. [Signal Registry](./05-signal-registry.md) — sistem `SignalDescriptor` terpusat untuk fitur signal, deteksi service, dan deteksi AI-provider
-6. [Feature Detection Engine](./06-feature-detection-engine.md) — `detectFeatures()` dari awal sampai akhir, tiering file, dan subsistem semantic-role autentikasi
+6. [Feature Detection Engine](../../guide/01-pipeline-orchestration.md) — `detectFeatures()` dari awal sampai akhir, tiering file, dan subsistem semantic-role autentikasi
 7. [Capability Detection](./07-capability-detection.md) — signal perilaku dari bentuk route, dan kenapa threshold diatur sangat konservatif
-8. [Similarity & Merge](./08-similarity-and-merge.md) — mesin pencocokan Jaccard/trigram dan `mergeFeatureInto()` tunggal yang digunakan di mana pun dua daftar fitur perlu digabung
+8. [Similarity & Merge](../../guide/01-pipeline-orchestration.md) — mesin pencocokan Jaccard/trigram dan `mergeFeatureInto()` tunggal yang digunakan di mana pun dua daftar fitur perlu digabung
 9. [Dependency Graph & Flows](./09-dependency-graph-and-flows.md) — graf impor file, deteksi entry-point, tree walk terbatas, dan generasi flow
-10. [Frontend Page Features](./10-frontend-page-features.md) — mengubah halaman dan client-side route menjadi fitur untuk Next/Nuxt/SvelteKit/React Router/Vue Router
+10. [Frontend Page Features](../../guide/01-pipeline-orchestration.md) — mengubah halaman dan client-side route menjadi fitur untuk Next/Nuxt/SvelteKit/React Router/Vue Router
 11. [AI Domain Inference](./11-ai-domain-inference.md) — heuristik ownership-topology, caching SHA-256, dan prompt safeguard terhadap false positive pada penamaan
-12. [AI Provider & Context Builder](./12-ai-provider-and-context-builder.md) — client Groq/OpenRouter, retry/fallback/streaming, dan mesin retrieval di balik `devmap explain`
+12. [AI Provider & Context Builder](./12-ai-providers.md) — client Groq/OpenRouter, retry/fallback/streaming, dan mesin retrieval di balik `devmap explain`
 13. [Agent Navigation Output](./13-agent-navigation-output.md) — apa yang sebenarnya ditulis ke `.devmap/index.json` dan `.devmap/features/*.json`, serta scoring di baliknya
 14. [Snapshot, Cache & Config](./14-snapshot-cache-and-config.md) — persistensi/versioning snapshot, MD5 vs SHA-256, lapisan config global vs project-local
 15. [Onboarding System](./15-onboarding-system.md) — mesin narasi bilingual (EN/ID) proyek yang menggerakkan `devmap onboarding` (perintahnya sendiri didokumentasi terpisah, lihat di bawah)

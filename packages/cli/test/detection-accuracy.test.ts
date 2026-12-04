@@ -84,6 +84,8 @@ test("SQL entities: snake_case tables are named like models", () => {
       'await pool.query("SELECT * FROM user_roles JOIN users ON users.id = user_roles.user_id");',
       'await pool.query("INSERT INTO order_items (id) VALUES ($1)");'
     ].join("\n"),
+    absolutePath: "/fixture/src/db.ts",
+    lines: 3,
     size: 0,
     hash: "x"
   } as ScannedFile;
@@ -154,9 +156,9 @@ test("Fastify autoload: the folder path under the routes dir prefixes every rout
     ].sort());
 
     const map = await createProjectMap(root);
-    const names = map.features.map((feature) => feature.name);
-    assert.ok(names.includes("Task Management"), names.join(", "));
-    assert.ok(!names.some((name) => name.startsWith(":")), names.join(", "));
+    const areas = (map.operations?.operations ?? []).map((operation) => operation.area ?? "");
+    assert.ok(areas.includes("tasks"), areas.join(", "));
+    assert.ok(!areas.some((name) => name.startsWith(":")), areas.join(", "));
   });
 });
 
@@ -190,7 +192,7 @@ test("Fastify without autoload: routes keep their literal paths", async () => {
   });
 });
 
-test("a one-letter page segment (`/s/[subdomain]`) does not crash feature detection", async () => {
+test("a one-letter page segment (`/s/[subdomain]`) does not crash the analysis", async () => {
   await withProject({
     "package.json": pkg({ name: "multi-tenant", dependencies: { next: "15.0.0", react: "19.0.0" } }),
     "app/page.tsx": "export default function Page() { return null; }\n",
@@ -198,7 +200,6 @@ test("a one-letter page segment (`/s/[subdomain]`) does not crash feature detect
   }, async (root) => {
     const map = await createProjectMap(root);
     assert.ok(map.routes.some((route) => route.path === "/s/[subdomain]"));
-    assert.ok(map.features.some((feature) => feature.name === "S"), map.features.map((feature) => feature.name).join(", "));
   });
 });
 

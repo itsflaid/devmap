@@ -19,23 +19,21 @@ call**, and **the caller is not a person**. Most of the design follows from thos
 | `mcp/refresh.ts` | `createRefresher()` (single-flight analysis) and the cross-process lock |
 | `mcp/prompts.ts` | `devmap_onboard`, `devmap_plan_change` |
 
-`createDevmapServer()` takes `provider`, `refresher`, `analyze` and
-`explainDependencies` as options. That is the same "every command takes a
+`createDevmapServer()` takes `provider`, `refresher` and `analyze` as options. That is the same "every command takes a
 Dependencies object" rule from `CLAUDE.md`, and it is what lets the tests run the
-whole server in memory with a fake analyzer and a fake AI client.
+whole server in memory with a fake analyzer.
 
 ## Reuse, not a second analyzer
 
-`map`, `flow`, `analyze`, `explain`, `trace` and `data` each export a `run*`
-function (`runMap`, `runFlow`, `runAnalyze`, `runExplain`, `runTrace`, `runData`) that the CLI command wraps. The
+`map`, `analyze`, `trace` and `data` each export a `run*`
+function (`runMap`, `runAnalyze`, `runTrace`, `runData`) that the CLI command wraps. The
 MCP tools call the same functions with options that make them safe for a server:
 
 | Option | Where | Effect |
 |---|---|---|
-| `write: false` | `runMap`, `runFlow` | Compute the result without writing `.devmap/maps` or `.devmap/flows` |
-| `narrate: false` | `runFlow` | Skip AI narration and do not even load the config |
+| `write: false` | `runMap` | Compute the result without writing `.devmap/maps` |
 | `offline: true` | `runAnalyze` | No domain inference, no snapshot enrichment, no architecture interpretation |
-| `loaded` | `runMap`, `runFlow`, `runExplain`, `runTrace`, `runData` | Use a snapshot the caller already holds instead of re-reading and re-scanning |
+| `loaded` | `runMap`, `runTrace`, `runData` | Use a snapshot the caller already holds instead of re-reading and re-scanning |
 
 `offline` is the guarantee behind "static by default": with it set,
 `buildCallAI` is never called, so the AI config is never read. A test installs an
@@ -136,31 +134,22 @@ person would see in the terminal ("Run devmap analyze first."). Unexpected error
 get a plain `{ error }`.
 
 Sizes are bounded in `server.ts`: `truncateText()` caps text at 30,000
-characters (8,000 per flow, 20 flows), and list queries clamp `limit` through
+characters, and list queries clamp `limit` through
 `clampLimit()` (1–100). The result says `truncated` instead of silently cutting.
-
-## `devmap_explain` is registered conditionally
-
-It is added only `if (options.allowAi)`. An unregistered tool does not exist for
-the client: calling it returns "Tool devmap_explain not found". This is a
-stronger guarantee than checking a flag inside the handler, because the agent is
-not even told the tool exists. `runExplain` still requires a configured provider,
-so a missing key is the same `devmap init` error as on the command line.
 
 ## Resources
 
-`devmap://feature/{id}` is a `ResourceTemplate` whose `list` reads
-`.devmap/features/`. The `id` is checked against `^[a-z0-9][a-z0-9-]*$` before it
+`devmap://area/{id}` is a `ResourceTemplate` whose `list` reads
+`.devmap/areas/`. The `id` is checked against `^[a-z0-9][a-z0-9-]*$` before it
 is joined into a path, which rules out `..` and path separators.
 
 ## Testing
 
 | File | Covers |
 |---|---|
-| `test/core-api.test.ts` | `runMap`/`runFlow`/`runAnalyze` options: silent, write-free, offline |
+| `test/core-api.test.ts` | `runMap`/`runAnalyze` options: silent, write-free, offline |
 | `test/mcp-server.test.ts` | Tools, resources, stale and missing snapshots, provider caching, stdio process |
 | `test/mcp-freshness.test.ts` | `devmap_analyze`, auto-refresh and back-off, lock, transitive impact, prompts, stdio with a real analysis |
-| `test/mcp-explain.test.ts` | `devmap_explain` gating, errors, truncation, registry metadata |
 | `test/mcp-smoke.mjs` | The compiled `dist/` as a stdio server; run by CI and before `npm publish` |
 | `test/package-e2e.mjs` | The packed tarball starts as an MCP server in a fresh project |
 

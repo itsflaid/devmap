@@ -11,7 +11,6 @@ import { detectFrameworks } from "../src/analyzers/detectors/index.js";
 import { buildDependencyGraph, detectEntryPoints, loadAliasMappings } from "../src/analyzers/graph/index.js";
 import { analyzeFiles } from "../src/analyzers/pipeline/analyzerRegistry.js";
 import { groundDomain } from "../src/analyzers/inference/domainGrounding.js";
-import { inferDomain, type DomainInferenceInput } from "../src/analyzers/inference/domainInference.js";
 import { createProjectMap } from "../src/analyzers/pipeline/projectMap.js";
 import type { ProjectMap } from "../src/analyzers/pipeline/index.js";
 import { buildOnboardingModel } from "../src/onboarding/modelBuilder.js";
@@ -102,17 +101,6 @@ test("a next.config.js inside examples/ does not make the repository a Next.js a
   assert.ok(detectFrameworks([...files, fileOf("apps/web/next.config.js", "module.exports = {};")]).includes("nextjs"));
 });
 
-test("an image named after a capability does not create a feature", async () => {
-  await withProject({
-    "package.json": JSON.stringify({ name: "site", dependencies: { react: "^19.0.0" } }),
-    "src/index.ts": "export const site = 1;\n",
-    "public/logos/PayPal.svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"
-  }, async (root) => {
-    const map = await createProjectMap(root);
-    assert.ok(!map.features.some((feature) => feature.files.some((file) => file.endsWith(".svg"))));
-  });
-});
-
 test("a bundle written on one line is skipped instead of stalling the analysis", async () => {
   const bundle = "var a=function(){return 1};".repeat(20_000);
   const started = Date.now();
@@ -133,15 +121,17 @@ test("the ONBOARDING.md that devmap writes is not part of the scanned project", 
 });
 
 function snapshotWith(overrides: Partial<ProjectMap>): ProjectMap {
-  const feature = (name: string, fileCount: number, purpose = "") => ({
-    name, purpose, files: Array.from({ length: fileCount }, (_, index) => `${name}/${index}.ts`),
-    entryPoints: [], businessFlow: [], searchTerms: [], confidence: "high" as const, evidence: []
+  const operation = (area: string, index: number) => ({
+    id: `GET /${area}/${index}`, kind: "endpoint" as const, method: "GET", path: `/${area}/${index}`,
+    file: `${area}/${index}.ts`, area, wrappers: [], guards: [], calls: [], data: [], errors: [],
+    callers: [], screens: [], gaps: []
   });
+  const areas: Array<[string, number]> = [["analytics", 2], ["orders", 6], ["caching", 3]];
   return {
-    version: "1",
+    version: "2",
     generatedAt: new Date().toISOString(),
     agentInstructions: {
-      navigationPolicy: "index-first", defaultMode: "feature-map-first", maxInitialFiles: 3,
+      navigationPolicy: "index-first", defaultMode: "operation-map-first", maxInitialFiles: 3,
       missingSnapshotAction: "run-devmap-analyze", staleSnapshotAction: "run-devmap-analyze-fresh", fallbackRule: ""
     },
     fingerprint: "",
@@ -153,19 +143,23 @@ function snapshotWith(overrides: Partial<ProjectMap>): ProjectMap {
     },
     stats: { totalFiles: 0, relevantFiles: 0, totalLines: 0 },
     entryPoints: [], criticalFiles: [], routes: [], apiRoutes: [], externalServices: [],
-    features: [feature("Analytics", 2, "Tracks product metrics."), feature("Orders", 6), feature("Caching", 3)],
-    flows: [], onboarding: { recommendedPath: [] }, changeImpact: {}, dependencies: {}, fileGraph: {}, fileIndex: {},
+    operations: {
+      operations: areas.flatMap(([area, count]) => Array.from({ length: count }, (_, index) => operation(area, index))),
+      shared: [],
+      notes: []
+    },
+    onboarding: { recommendedPath: [] }, changeImpact: {}, dependencies: {}, fileGraph: {}, fileIndex: {},
     capabilities: [],
     ...overrides
   } as ProjectMap;
 }
 
-test("the headline names the largest domain feature, not the alphabetically first one", () => {
+test("the headline names the largest area, not the alphabetically first one", () => {
   const model = buildOnboardingModel(snapshotWith({}), "en");
 
   assert.match(model.tagline, /orders/);
   assert.doesNotMatch(model.tagline, /analytics/);
-  assert.match(model.whatThisIs, /handles orders/);
+  assert.match(model.whatThisIs, /areas orders/);
 });
 
 test("the stack line never repeats a technology", () => {
@@ -179,7 +173,6 @@ test("the stack line never repeats a technology", () => {
 
 test("a project without a framework is not called an 'application application'", () => {
   const model = buildOnboardingModel(snapshotWith({
-    features: [],
     project: { ...snapshotWith({}).project, framework: "unknown", frameworks: [] }
   }), "en");
 
@@ -213,13 +206,13 @@ test("a custom endpoint that never answers fails with a timeout error", async ()
 const BLOG_EVIDENCE = {
   projectName: "taxonomy",
   entityNames: ["Post", "User", "Account", "Session", "VerificationToken"],
-  featureNames: ["Blog", "Dashboard", "Documentation"],
+  areaNames: ["blog", "dashboard", "docs"],
   routePaths: ["/blog/[slug]", "/dashboard/billing", "/docs/[[...slug]]"],
   capabilityKinds: ["subscription"]
 };
 
 function domainResult(domain: string, summary: string) {
-  return { domain, summary, domainFeatures: [], confidence: 0.97, model: "m", tokensUsed: 0 };
+  return { domain, summary, confidence: 0.97, model: "m", tokensUsed: 0 };
 }
 
 test("a domain that shares nothing with the project is not grounded", () => {
@@ -252,25 +245,6 @@ test("one coincidental word in the summary is not enough when the domain name ma
   assert.equal(verdict.grounded, false);
 });
 
-test("an AI feature that only touches User or Session entities is dropped", async () => {
-  const input: DomainInferenceInput = {
-    entityNames: ["User", "Session", "Post"],
-    relations: [], capabilities: [], technicalFeatures: [], routeCount: 0, framework: "nextjs",
-    ownershipPattern: "single_user_isolated", crossUserFields: [], absentCapabilities: []
-  };
-  const reply = JSON.stringify({
-    domain: "Blog", summary: "Posts by users.", confidence: 0.9,
-    domainFeatures: [
-      { name: "Account Security", purpose: "Protects accounts", relatedEntities: ["User", "Session"] },
-      { name: "Publishing", purpose: "Writes posts", relatedEntities: ["Post", "User"] }
-    ]
-  });
-
-  const result = await inferDomain(input, async () => reply);
-
-  assert.deepEqual(result?.domainFeatures.map((feature) => feature.name), ["Publishing"]);
-});
-
 test("analyze ignores an AI domain the project does not support and says so", async () => {
   await withProject({
     "package.json": JSON.stringify({ name: "blog", dependencies: { next: "14.0.0", "@prisma/client": "5.0.0" } }),
@@ -291,13 +265,11 @@ test("analyze ignores an AI domain the project does not support and says so", as
     const reply = JSON.stringify({
       domain: "Hospital Patient Management System",
       summary: "Manages patients, doctors and appointments.",
-      confidence: 0.97,
-      domainFeatures: [{ name: "Patient Records", purpose: "Stores records", relatedEntities: ["Post"] }]
+      confidence: 0.97
     });
     const map = await createProjectMap(root, async () => reply);
 
     assert.equal(map.domain, undefined);
-    assert.ok(map.features.every((feature) => feature.name !== "Patient Records"));
     assert.ok(map.warnings?.some((warning) => warning.includes("Hospital Patient Management System")));
   });
 });
@@ -305,26 +277,12 @@ test("analyze ignores an AI domain the project does not support and says so", as
 test("the snapshot records who owns the data, and 'Personal app' needs that evidence", () => {
   const withoutEvidence = buildOnboardingModel(snapshotWith({ capabilities: [] }), "en");
   assert.doesNotMatch(withoutEvidence.tagline, /personal/i);
+  assert.match(withoutEvidence.tagline, /orders/);
 
   const isolated = buildOnboardingModel(snapshotWith({
     ownership: { pattern: "single_user_isolated", crossUserFields: [] }
   }), "en");
   assert.match(isolated.tagline, /personal/i);
-});
-
-test("a /docs page and the Documentation role are one feature", async () => {
-  await withProject({
-    "package.json": JSON.stringify({ name: "site", dependencies: { next: "14.0.0", react: "^19.0.0" } }),
-    "app/layout.tsx": "export default function Layout({ children }: { children: unknown }) { return children; }\n",
-    "app/(docs)/docs/[[...slug]]/page.tsx": "export default function Doc() { return null; }\n",
-    "content/docs/intro.mdx": "# Intro\n",
-    "docs/guide.md": "# Guide\n"
-  }, async (root) => {
-    const names = (await createProjectMap(root)).features.map((feature) => feature.name);
-
-    assert.ok(!names.includes("Doc"), names.join(", "));
-    assert.equal(names.filter((name) => name === "Documentation").length, 1, names.join(", "));
-  });
 });
 
 test("a monorepo names every frontend it ships, while route detection keeps the per-category winner", async () => {
@@ -388,69 +346,3 @@ test("the snapshot carries the lowered confidence per file", async () => {
 });
 
 const lines = (...rows: string[]) => rows.join("\n") + "\n";
-
-test("a feature that only a file name suggests is not reported as high confidence", async () => {
-  await withProject({
-    "package.json": JSON.stringify({ name: "kit", version: "1.0.0" }),
-    "src/runtime/cache.js": lines("import { read } from './store.js';", "export const cache = new Map();", "export function get(k) { return read(cache, k); }"),
-    "src/runtime/query/cache.js": lines("import { cache } from '../cache.js';", "export const queries = cache;"),
-    "src/runtime/store.js": lines("export function read(m, k) { return m.get(k); }")
-  }, async (root) => {
-    const caching = (await createProjectMap(root)).features.find((feature) => feature.name === "Caching");
-
-    assert.ok(caching, "the hint is still reported");
-    assert.equal(caching.confidence, "medium");
-  });
-});
-
-test("an imported vendor package keeps a feature at high confidence", async () => {
-  await withProject({
-    "package.json": JSON.stringify({ name: "api", dependencies: { ioredis: "5.0.0" } }),
-    "src/cache/client.ts": lines("import Redis from 'ioredis';", "export const redis = new Redis();"),
-    "src/cache/sessions.ts": lines("import Redis from 'ioredis';", "export const sessions = new Redis();")
-  }, async (root) => {
-    const caching = (await createProjectMap(root)).features.find((feature) => feature.name === "Caching");
-
-    assert.ok(caching);
-    assert.equal(caching.confidence, "high");
-  });
-});
-
-test("the name behind a package scope does not count as evidence", async () => {
-  await withProject({
-    "package.json": JSON.stringify({ name: "kit", dependencies: { "@standard-schema/spec": "1.0.0" } }),
-    "src/a.ts": lines("import type { StandardSchemaV1 } from '@standard-schema/spec';", "export type A = StandardSchemaV1;"),
-    "src/b.ts": lines("import type { StandardSchemaV1 } from '@standard-schema/spec';", "export type B = StandardSchemaV1;")
-  }, async (root) => {
-    const testing = (await createProjectMap(root)).features.find((feature) => feature.name === "Testing");
-
-    assert.ok(!testing || testing.confidence !== "high");
-  });
-});
-
-test("a scoped vendor package is evidence through its scope", async () => {
-  await withProject({
-    "package.json": JSON.stringify({ name: "api", dependencies: { "@sentry/node": "8.0.0" } }),
-    "src/lib/errors.ts": lines("import * as Sentry from '@sentry/node';", "export const report = (e: unknown) => Sentry.captureException(e);"),
-    "src/lib/boot.ts": lines("import * as Sentry from '@sentry/node';", "export const boot = () => Sentry.init({});")
-  }, async (root) => {
-    const monitoring = (await createProjectMap(root)).features.find((feature) => feature.name === "Logging & Monitoring");
-
-    assert.ok(monitoring);
-    assert.equal(monitoring.confidence, "high");
-  });
-});
-
-test("a feature named by its files but served by a route keeps high confidence", async () => {
-  await withProject({
-    "package.json": JSON.stringify({ name: "site", dependencies: { next: "15.0.0", react: "19.0.0", "react-dom": "19.0.0" } }),
-    "app/login/page.tsx": lines("import { signIn } from '../../lib/auth/session';", "export default function Login() { return signIn(); }"),
-    "app/api/session/route.ts": lines("import { current } from '../../../lib/auth/session';", "export async function GET() { return Response.json(current()); }"),
-    "lib/auth/session.ts": lines("export const signIn = () => null;", "export const current = () => null;")
-  }, async (root) => {
-    const authentication = (await createProjectMap(root)).features.find((feature) => feature.name === "Authentication");
-
-    assert.ok(authentication);
-    assert.equal(authentication.confidence, "high");
-  });
-});

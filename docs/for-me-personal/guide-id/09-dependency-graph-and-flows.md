@@ -1,5 +1,7 @@
 # 9. Dependency Graph & Flows
 
+> **Catatan 0.11:** fitur (feature detection), `flows`, `devmap explain` dan context builder sudah dihapus. Bab 6, 8 dan 10 dihapus; bagian di bab lain yang membahas fitur, flow atau explain sudah usang. Versi Inggris di `docs/guide/` sudah diperbarui dan menjadi acuan (operation map ada di bab 16).
+
 **Source:** `packages/cli/src/analyzers/graph/`, ditambah bagian
 flow-generation dari `pipeline/projectMap.ts`
 

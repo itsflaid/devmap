@@ -58,14 +58,14 @@ It's worth being precise about a distinction the code itself draws:
 - **A `version` field that doesn't match `SNAPSHOT_SCHEMA_VERSION` at
   all** → `"unsupported"`. `readSnapshotOrThrow()` turns this into an
   error telling the person to run `devmap analyze --fresh`. DevMap does
-  not attempt to migrate across an incompatible major schema change.
+  not attempt to migrate across an incompatible major schema change. Schema
+  `"2"` (0.11) is one: it dropped `features`, `flows` and `FileIndexEntry.featureRefs`,
+  so every 0.10 snapshot reads as unsupported.
 - **A snapshot at the *current* schema version, but missing fields added
   in a later minor change** (new optional fields introduced without a
   version bump) → handled entirely inside `normalizeSnapshotDefaults()`,
   which patches in sensible defaults for anything missing: an empty
-  `flows` array, an empty `onboarding.recommendedPath`, an empty
-  `changeImpact` map, `"medium"` confidence for any feature missing one,
-  and so on.
+  `onboarding.recommendedPath`, an empty `changeImpact` map, and so on.
 
 The `projectTypes` migration inside that function is the most involved
 shim, and its comment explicitly cross-references the code it has to stay
@@ -96,7 +96,7 @@ A similar smaller rename lives right above it: an older
 `agentInstructions.navigationPolicy` value of `"snapshot-first"` is
 rewritten to today's `"index-first"` — a direct trace of the project's own
 navigation philosophy having changed at some point (snapshot.json used to
-be the primary agent-facing artifact; ch. 13's `index.json` + feature maps
+be the primary agent-facing artifact; ch. 13's `index.json` + area files
 took over that role later).
 
 `isSnapshotStale()` is a small, separate helper — re-scan the project,
@@ -143,5 +143,5 @@ partially trusted.
   directly by the `projectTypes` migration shim
 - Ch. 11 for the SHA-256 domain-inference cache, the other half of the
   hash-algorithm comparison above
-- Ch. 13 for `index.json`/feature maps, the artifacts that made
+- Ch. 13 for `index.json`/area files, the artifacts that made
   `navigationPolicy` shift away from `"snapshot-first"`

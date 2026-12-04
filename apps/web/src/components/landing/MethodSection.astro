@@ -8,16 +8,14 @@ const steps = [
   "Detect the database",
   "Extract entities",
   "Detect capabilities",
-  "Detect features",
   "Map operations",
   "Infer the domain",
-  "Rank critical files",
-  "Generate flows"
+  "Rank critical files"
 ];
 const optionalAi = "Infer the domain";
 
 const facts = [
-  { value: "13", label: "pipeline steps" },
+  { value: "11", label: "pipeline steps" },
   { value: "3", label: "optional AI calls" },
   { value: "0", label: "keys needed to analyze" }
 ];
@@ -29,11 +27,11 @@ const facts = [
       The same code gives the same map.
     </h2>
     <p class="method__copy">
-      Files, imports, routes, operations, features and flows come from static
+      Files, imports, routes and operations come from static
       analysis, so
       the result doesn't change between runs. AI is optional and is used in
       three places: inferring what the project is for, describing files, and
-      answering questions. If the provider fails, <code>devmap analyze</code>{" "}
+      interpreting the analysis. If the provider fails, <code>devmap analyze</code>{" "}
       still finishes.
     </p>
 

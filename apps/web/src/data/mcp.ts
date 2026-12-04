@@ -10,16 +10,14 @@ export interface McpTool {
 }
 
 export const MCP_TOOLS: McpTool[] = [
-  { name: "devmap_overview", text: "Framework, entry points, critical files, features and flows. Where an agent starts." },
+  { name: "devmap_overview", text: "Framework, entry points, critical files and areas. Where an agent starts." },
   { name: "devmap_trace", text: "What one endpoint, page or action checks, reads, writes and answers." },
   { name: "devmap_data", text: "Which operations read and write a data model." },
-  { name: "devmap_map", text: "Dependency map of the project, one feature or one file." },
-  { name: "devmap_flow", text: "Follow a feature or an API request through its files." },
+  { name: "devmap_map", text: "Map of the project: its areas, one area or one file." },
   { name: "devmap_routes", text: "List page and API routes." },
   { name: "devmap_impact", text: "What breaks if this file changes, followed through the import graph." },
-  { name: "devmap_find", text: "Find features, files and routes by keyword." },
-  { name: "devmap_analyze", text: "Re-analyze and refresh the snapshot. Writes only inside .devmap/." },
-  { name: "devmap_explain", text: "Explain a file, feature or function with your own AI key.", needsAi: true }
+  { name: "devmap_find", text: "Find operations, files and routes by keyword." },
+  { name: "devmap_analyze", text: "Re-analyze and refresh the snapshot. Writes only inside .devmap/." }
 ];
 
 /** The Claude Code one-liner and the .mcp.json every client can use. */

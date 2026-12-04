@@ -1,6 +1,5 @@
-import { mkdir, readdir, unlink, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { FeatureInfo } from "../analyzers/features/index.js";
 import { declaredModels, summarizeModels } from "../analyzers/operations/query.js";
 import { allFrameworks, languageLabel, type ProjectMap } from "../analyzers/pipeline/index.js";
 import { compareText } from "../utils/compare.js";
@@ -8,50 +7,24 @@ import { writeAreaFiles, type AreaFile } from "./areaFiles.js";
 
 export type AgentNavigationWriteResult = {
   indexPath: string;
-  featurePaths: string[];
   areaPaths: string[];
 };
 
 const INDEX_MODEL_LIMIT = 30;
 const INDEX_AREA_WRITE_LIMIT = 5;
 
-const FEATURE_INSTRUCTIONS = "Read this file first. Pick the relevant feature by keywords, open its feature map, then inspect only source files listed in sourcePriority. Do not read snapshot.json unless index.json and feature maps are insufficient.";
+const FILE_INSTRUCTIONS = "Read this file first, then open the entryPoints and criticalFiles it lists. Read snapshot.json only when that is not enough: its fileIndex holds a purpose and search terms for every file.";
 
-const OPERATION_INSTRUCTIONS = "Read this file first. For work on an endpoint, procedure, page, server action or data model, ask the operation map before opening files: operations.areas groups every operation, and each area file lists them one per line (`devmap map <area>` prints the same); then `devmap trace <route, id or file>` (add --diagram for a sequence diagram) and `devmap data <Model>` (MCP: devmap_map, devmap_trace, devmap_data). A card names the file and line of each check, read and write. Its partial and note lines say what was not followed, and \"no check found\" does not mean public. For anything the map does not cover, pick a feature by keywords, open its feature map, then inspect only source files listed in sourcePriority. Do not read snapshot.json unless these are insufficient.";
-
-type AgentFeatureIndex = {
-  id: string;
-  name: string;
-  summary: string;
-  keywords: string[];
-  criticalFiles: string[];
-  map: string;
-};
+const OPERATION_INSTRUCTIONS = "Read this file first. For work on an endpoint, procedure, page, server action or data model, ask the operation map before opening files: operations.areas groups every operation, and each area file lists them one per line (`devmap map <area>` prints the same); then `devmap trace <route, id or file>` (add --diagram for a sequence diagram) and `devmap data <Model>` (MCP: devmap_map, devmap_trace, devmap_data). A card names the file and line of each check, read and write. Its partial and note lines say what was not followed, and \"no check found\" does not mean public. For anything the map does not cover, open the entryPoints and criticalFiles above. Do not read snapshot.json unless these are insufficient.";
 
 export async function writeAgentNavigationFiles(
   projectRoot: string,
   snapshot: ProjectMap
 ): Promise<AgentNavigationWriteResult> {
   const devmapDirectory = join(projectRoot, ".devmap");
-  const featureDirectory = join(devmapDirectory, "features");
-  await mkdir(featureDirectory, { recursive: true });
-  await removeStaleFeatureMaps(featureDirectory);
-
-  // Two features can slug to the same id ("Checklist Item Management" and
-  // "checklist-item Management"). Both stay reachable: the later one gets a
-  // numeric suffix instead of silently disappearing from the index.
-  const ids = assignFeatureIds(snapshot.features);
-  const featureIndexes = snapshot.features.map((feature, index) =>
-    createFeatureIndex(feature, ids[index], snapshot)
-  );
-  const featurePaths: string[] = [];
-
-  for (const [index, feature] of snapshot.features.entries()) {
-    const id = ids[index];
-    const path = join(featureDirectory, `${id}.json`);
-    await writeJson(path, createFeatureMap(id, feature, snapshot));
-    featurePaths.push(path);
-  }
+  await mkdir(devmapDirectory, { recursive: true });
+  // Older versions wrote one map per feature here.
+  await rm(join(devmapDirectory, "features"), { recursive: true, force: true });
 
   const areaFiles = await writeAreaFiles(projectRoot, snapshot);
   const operations = createOperationIndex(snapshot, areaFiles);
@@ -68,18 +41,17 @@ export async function writeAgentNavigationFiles(
       summary: createProjectSummary(snapshot)
     },
     generatedAt: snapshot.generatedAt,
-    agentInstructions: operations ? OPERATION_INSTRUCTIONS : FEATURE_INSTRUCTIONS,
+    agentInstructions: operations ? OPERATION_INSTRUCTIONS : FILE_INSTRUCTIONS,
     ...(operations ? { operations } : {}),
     entryPoints: snapshot.entryPoints.slice(0, 8),
     criticalFiles: selectIndexCriticalFiles(snapshot),
-    features: featureIndexes,
     snapshot: {
       path: ".devmap/snapshot.json",
       usage: "last_resort_or_web_ai_copy_context"
     }
   });
 
-  return { indexPath, featurePaths, areaPaths: areaFiles.map(({ file }) => join(projectRoot, file)) };
+  return { indexPath, areaPaths: areaFiles.map(({ file }) => join(projectRoot, file)) };
 }
 
 /**
@@ -131,79 +103,11 @@ function createAreaEntry({ area, file }: AreaFile) {
   };
 }
 
-function createFeatureIndex(feature: FeatureInfo, id: string, snapshot: ProjectMap): AgentFeatureIndex {
-  return {
-    id,
-    name: feature.name,
-    summary: feature.purpose,
-    keywords: feature.searchTerms.slice(0, 8),
-    criticalFiles: selectCriticalFiles(feature, snapshot),
-    map: `.devmap/features/${id}.json`
-  };
-}
-
-function createFeatureMap(id: string, feature: FeatureInfo, snapshot: ProjectMap) {
-  const entryPoints = [...new Set([
-    ...(feature.entryPoint ? [feature.entryPoint] : []),
-    ...feature.entryPoints
-  ])];
-  const relatedFiles = feature.files
-    .filter((path) => snapshot.fileIndex[path])
-    .map((path) => ({
-      path,
-      role: snapshot.fileIndex[path]?.purpose ?? `Supports ${feature.name}.`
-    }));
-  const featureOrder = new Map(feature.files.map((path, index) => [path, index]));
-  const sourcePriority = [...relatedFiles]
-    .sort((left, right) => {
-      const leftEntry = Number(entryPoints.includes(left.path));
-      const rightEntry = Number(entryPoints.includes(right.path));
-      return rightEntry - leftEntry
-        || (featureOrder.get(left.path) ?? Number.MAX_SAFE_INTEGER)
-          - (featureOrder.get(right.path) ?? Number.MAX_SAFE_INTEGER)
-        || (snapshot.fileIndex[right.path]?.importance ?? 0)
-          - (snapshot.fileIndex[left.path]?.importance ?? 0)
-        || compareText(left.path, right.path);
-    })
-    .map((file) => file.path)
-    .slice(0, 8);
-  const flow = feature.businessFlow.filter((step) =>
-    !/^Identify files related to /i.test(step)
-  );
-
-  return {
-    id,
-    name: feature.name,
-    summary: feature.purpose,
-    entryPoints,
-    criticalFiles: selectCriticalFiles(feature, snapshot),
-    relatedFiles,
-    ...(flow.length > 1 ? { flow } : {}),
-    keywords: feature.searchTerms.slice(0, 12),
-    sourcePriority,
-    confidence: feature.confidence
-  };
-}
-
 function selectIndexCriticalFiles(snapshot: ProjectMap): string[] {
   const candidates = new Set<string>();
 
   for (const path of snapshot.entryPoints) {
     candidates.add(path);
-  }
-
-  for (const feature of snapshot.features) {
-    if (feature.name === "Documentation") continue;
-    if (feature.entryPoint) candidates.add(feature.entryPoint);
-    feature.entryPoints.forEach((path) => candidates.add(path));
-    feature.files.forEach((path) => candidates.add(path));
-  }
-
-  for (const flow of snapshot.flows) {
-    if (flow.entryPoint) candidates.add(flow.entryPoint);
-    flow.steps.forEach((step) => {
-      if (step.file) candidates.add(step.file);
-    });
   }
 
   for (const critical of snapshot.criticalFiles) {
@@ -259,12 +163,6 @@ function calculateStartHereScore(
 ): number {
   const metadata = snapshot.fileIndex[path];
   const entryIndex = snapshot.entryPoints.indexOf(path);
-  const flowOwnership = snapshot.flows.filter((flow) =>
-    flow.entryPoint === path || flow.steps.some((step) => step.file === path)
-  ).length;
-  const featureOwnership = snapshot.features.filter((feature) =>
-    feature.entryPoint === path || feature.entryPoints.includes(path)
-  ).length;
   const commandBonus = metadata?.scope === "cli" ? 500 : 0;
   const commandPathBonus = /(^|\/)commands?\//.test(path) ? 300 : 0;
   const distance = entryDistance.get(path);
@@ -274,41 +172,15 @@ function calculateStartHereScore(
     + commandBonus
     + commandPathBonus
     + entryProximityBonus
-    + flowOwnership * 120
-    + featureOwnership * 100
-    + (metadata?.featureRefs.length ?? 0) * 40
     + (metadata?.importance ?? 0);
-}
-
-function selectCriticalFiles(feature: FeatureInfo, snapshot: ProjectMap): string[] {
-  const featureFiles = new Set(feature.files);
-  const critical = snapshot.criticalFiles
-    .filter((file) => featureFiles.has(file.path))
-    .map((file) => file.path);
-
-  if (critical.length > 0) {
-    return critical.slice(0, 5);
-  }
-
-  return [...feature.files]
-    .filter((path) => snapshot.fileIndex[path])
-    .sort((left, right) =>
-      (snapshot.fileIndex[right]?.importance ?? 0)
-      - (snapshot.fileIndex[left]?.importance ?? 0)
-      || compareText(left, right)
-    )
-    .slice(0, 5);
 }
 
 function createProjectSummary(snapshot: ProjectMap): string {
   const language = languageLabel(snapshot.project.language);
   const projectKind = describeProjectKind(snapshot);
-  const featureNames = snapshot.features
-    .filter((feature) => feature.confidence !== "low")
-    .map((feature) => feature.name)
-    .slice(0, 4);
-  const featureText = featureNames.length > 0
-    ? ` Main capabilities: ${featureNames.join(", ")}.`
+  const areaNames = mainAreas(snapshot);
+  const featureText = areaNames.length > 0
+    ? ` Main areas: ${areaNames.join(", ")}.`
     : "";
   const description = snapshot.project.description?.trim();
   const descriptionText = description
@@ -316,6 +188,19 @@ function createProjectSummary(snapshot: ProjectMap): string {
     : "";
 
   return `${snapshot.project.name} is a ${language} ${projectKind}.${descriptionText}${featureText}`;
+}
+
+/** The largest areas of the operation map, without the catch-all `other`. */
+function mainAreas(snapshot: ProjectMap): string[] {
+  const sizes = new Map<string, number>();
+  for (const operation of snapshot.operations?.operations ?? []) {
+    if (!operation.area || operation.area === "other") continue;
+    sizes.set(operation.area, (sizes.get(operation.area) ?? 0) + 1);
+  }
+  return [...sizes]
+    .sort((left, right) => right[1] - left[1] || compareText(left[0], right[0]))
+    .slice(0, 4)
+    .map(([name]) => name);
 }
 
 function describeProjectKind(snapshot: ProjectMap): string {
@@ -337,31 +222,6 @@ function describeProjectKind(snapshot: ProjectMap): string {
   }
 
   return `${workspace} containing ${kinds.slice(0, -1).join(", ")} and ${kinds[kinds.length - 1]}`;
-}
-
-function featureId(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "") || "feature";
-}
-
-function assignFeatureIds(features: FeatureInfo[]): string[] {
-  const taken = new Set<string>();
-  return features.map((feature) => {
-    const base = featureId(feature.name);
-    let id = base;
-    for (let suffix = 2; taken.has(id); suffix += 1) id = `${base}-${suffix}`;
-    taken.add(id);
-    return id;
-  });
-}
-
-async function removeStaleFeatureMaps(directory: string): Promise<void> {
-  const entries = await readdir(directory, { withFileTypes: true });
-  await Promise.all(entries
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".json"))
-    .map((entry) => unlink(join(directory, entry.name))));
 }
 
 async function writeJson(path: string, value: unknown): Promise<void> {

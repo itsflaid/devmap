@@ -131,7 +131,7 @@ test("area files list each operation once and count shared helper writes", async
     shared: [{ ...helper, usedBy: 5, data: [write("AuditLog")] }],
     notes: ["src/middleware.ts runs before matching requests; its checks are not in the cards."]
   };
-  const snapshot = { operations: operationsMap } as ProjectMap;
+  const snapshot = { operations: operationsMap } as unknown as ProjectMap;
 
   try {
     await mkdir(join(root, ".devmap", "areas"), { recursive: true });
@@ -202,7 +202,7 @@ test("a linked areas folder is replaced, not written through", async () => {
     await writeFile(join(outside, "notes.md"), "keep\n", "utf8");
     await mkdir(join(root, ".devmap"), { recursive: true });
     await symlink(outside, join(root, ".devmap", "areas"));
-    const snapshot = { operations: { operations: [endpoint("/a", { area: "a" })], shared: [], notes: [] } } as ProjectMap;
+    const snapshot = { operations: { operations: [endpoint("/a", { area: "a" })], shared: [], notes: [] } } as unknown as ProjectMap;
 
     await writeAreaFiles(root, snapshot);
     assert.deepEqual(await readdir(outside), ["notes.md"]);

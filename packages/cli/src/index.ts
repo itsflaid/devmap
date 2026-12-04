@@ -3,7 +3,6 @@ import { Command } from "commander";
 import { analyzeCommand } from "./commands/analyze.js";
 import { configKeyCommand, configModelCommand } from "./commands/config.js";
 import { doctorCommand } from "./commands/doctor.js";
-import { explainCommand } from "./commands/explain.js";
 import { flowCommand } from "./commands/flow.js";
 import { initCommand } from "./commands/init.js";
 import { mapCommand } from "./commands/map.js";
@@ -58,10 +57,10 @@ program
 
 program
   .command("map")
-  .description("Map the project: its areas, one area, one file or one feature")
-  .argument("[target]", "area name, file path or feature name — omit for the areas of the whole project")
-  .option("--depth <n>", "override traversal depth for file/feature mode", (value) => Number.parseInt(value, 10))
-  .option("--all", "show everything, untruncated — full file-level dump in project mode; uncapped fan-in/fan-out lists in file/feature mode")
+  .description("Map the project: its areas, one area or one file")
+  .argument("[target]", "area name or file path — omit for the areas of the whole project")
+  .option("--depth <n>", "override traversal depth for file mode", (value) => Number.parseInt(value, 10))
+  .option("--all", "show everything, untruncated — full file-level dump in project mode; uncapped fan-in/fan-out lists in file mode")
   .option("--json", "output machine-readable JSON")
   .action((target, options) => mapCommand(target, {
     json: options.json,
@@ -71,11 +70,10 @@ program
 
 program
   .command("flow")
-  .description("Trace how a feature or API route works end to end")
-  .argument("[target]", "feature or flow name — omit for curated top flows")
-  .option("--all", "include lower-confidence features and non-API routes, uncapped")
+  .description("Draw one operation as a sequence diagram (alias of trace --diagram)")
+  .argument("[target]", "route, procedure or action, e.g. \"POST /api/snippets\"")
   .option("--json", "output machine-readable JSON")
-  .action((target, options) => flowCommand(target, { json: options.json, all: options.all }));
+  .action((target, options) => flowCommand(target, { json: options.json }));
 
 program
   .command("trace")
@@ -102,17 +100,6 @@ program
     json: options.json,
     limit: options.limit,
     ...(options.reads !== options.writes ? { access: options.reads ? "read" : "write" } : {})
-  }));
-
-program
-  .command("explain")
-  .description("Ask what a specific file, feature, or function does")
-  .argument("<target>", "file path, feature name, or function name")
-  .option("--write", "also write .devmap/explain/<name>.md")
-  .option("--json", "output machine-readable JSON")
-  .action((target, options) => explainCommand(target, {
-    json: options.json,
-    write: options.write
   }));
 
 const configCommand = program

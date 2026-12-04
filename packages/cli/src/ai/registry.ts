@@ -29,7 +29,7 @@ export type ProviderDescriptor = {
   apiKeyHintUrl?: string;
   supportsAutoModel: boolean;
   resolveAutoModel?: (
-    task: "analyze" | "flowNarration" | "explain"
+    task: "analyze"
   ) => { model: string; fallbackModels: readonly string[] };
   createClient: (apiKey: string, baseUrl?: string) => AiClient;
   listModels?: (apiKey: string, baseUrl?: string) => Promise<string[]>;

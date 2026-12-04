@@ -1,6 +1,24 @@
 # Progress DevMap
 
-Terakhir diperbarui: 2026-12-01
+Terakhir diperbarui: 2026-12-04
+
+## Update 2026-12-04
+
+### Map pengganti fitur, PR D: hapus kode fitur, docs, landing — branch `feat/remove-features`
+
+- Dihapus: `analyzers/features/`, `frontendFeatureDetector`, context builder, `commands/explain`,
+  `devmap_flow`, `devmap_explain`, resource `devmap://feature`, `features`/`flows`/`featureRefs`
+  di snapshot, `.devmap/features/`, narasi flow AI, deskriptor registry yang hanya untuk fitur.
+- Skema snapshot jadi `"2"`: snapshot 0.10 dilaporkan tidak didukung, perlu `analyze --fresh`.
+  `changeImpact.impacts` dan `affectedOperations` berisi id operation.
+- Domain inference tinggal domain, summary, ownership (input memuat nama area); enrichment
+  hanya purpose file. Satu-satunya task AI: `analyze`.
+- `flow` tinggal alias `trace --diagram`. `devmap map <feature>` hilang, pakai area.
+- Docs diperbarui: README, commands, mcp, generated-files, architecture (diberi penanda
+  historis), roadmap, CLAUDE.md, guide EN bab 1-5, 7, 9, 11-16 dan commands, landing, CHANGELOG.
+  Bab 6, 8, 10 dan commands/06-explain dihapus. `guide-id` (Indonesia) hanya dihapus bab
+  yang mati dan diberi catatan usang; belum ditulis ulang.
+- Rilis 0.11.0 belum: menunggu benchmark dan konfirmasi.
 
 ## Update 2026-12-01
 

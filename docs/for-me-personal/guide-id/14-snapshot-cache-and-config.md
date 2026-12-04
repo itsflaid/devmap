@@ -1,5 +1,7 @@
 # 14. Snapshot, Cache & Config
 
+> **Catatan 0.11:** fitur (feature detection), `flows`, `devmap explain` dan context builder sudah dihapus. Bab 6, 8 dan 10 dihapus; bagian di bab lain yang membahas fitur, flow atau explain sudah usang. Versi Inggris di `docs/guide/` sudah diperbarui dan menjadi acuan (operation map ada di bab 16).
+
 **Source:** `packages/cli/src/cache/`, `packages/cli/src/utils/config.ts`
 
 Beberapa bagian struktural terakhir: bagaimana `snapshot.json` ditulis,

@@ -1,12 +1,12 @@
-# 9. Dependency Graph & Flows
+# 9. Dependency Graph
 
-**Source:** `packages/cli/src/analyzers/graph/`, plus the flow-generation
-half of `pipeline/projectMap.ts`
+**Source:** `packages/cli/src/analyzers/graph/`, plus the onboarding path and
+change impact helpers in `pipeline/projectMap.ts`
 
-Two related but distinct data structures live here: the **file-to-file
-import graph** (who imports whom) and **flows** (a narratable sequence of
-files for a specific feature or request path, built on top of that graph).
-The graph also directly powers `devmap map`.
+The **file-to-file import graph** (who imports whom) lives here. Before 0.11 this
+chapter also covered flow generation; flows were removed with features, and a
+request's path is now an operation card (ch. 16, `devmap trace --diagram`).
+The graph powers `devmap map <file>`, `devmap_impact` and entry-point detection.
 
 ## Building the graph: `buildDependencyGraph()`
 
@@ -99,45 +99,8 @@ mechanisms baked in:
   entirely.
 
 `collectNodesWithinDepth()` is the flat-list sibling of the same walk —
-used where a feature map needs "what files does this feature's boundary
-touch" as a deduplicated set rather than a nested tree.
-
-## Flows: `generateFeatureFlows()` and `generateRequestFlows()`
-
-**Source:** back in `pipeline/projectMap.ts`
-
-Two flow generators, both exported for reuse by `commands/flow.ts` (ch.
-commands 5) with configurable `limit`/confidence options, and both called
-once with tight default limits inside `createProjectMap` itself
-(`generateMinimalFlows` — 3 feature flows minimum-high-confidence, 5
-request flows, API routes only) so every snapshot always has *some* flow
-data even before anyone runs `devmap flow` explicitly.
-
-**`generateFeatureFlows()`** turns a feature's already-computed
-`businessFlow` (a list of narrative strings from ch. 6) into steps,
-attempting to associate each narrative line with an actual file by
-checking whether the file path appears as a substring within the label
-text. Only features meeting the confidence threshold *and* with more than
-one real business-flow step *and* without the generic
-`"Identify files related to..."` placeholder are included.
-
-**`generateRequestFlows()`** is graph-driven rather than narrative-driven:
-starting from a route's file, `collectFlowFiles()` does a **breadth-first
-walk of the dependency graph, capped at 5 files**, to produce "the files
-this request path touches, roughly in call order." Each step's label is
-rendered via `renderFlowStepLabel()`, which prefixes the very first step
-with `"Start with"` and every subsequent one with `"Review"`, appending up
-to 2 exported top-level function names from that file's index entry as a
-hint of what's actually in it.
-
-Both flow types can render a Mermaid diagram via `renderMermaidFlow()` — a
-**different, simpler** implementation than `utils/mapRenderer.ts`'s
-`renderMermaid()` (ch. commands 4): this one renders a straight linear
-chain (`S1 --> S2 --> S3`, using each step's index as the node ID) since a
-flow is inherently a sequence, not an arbitrary graph — `mapRenderer.ts`'s
-version handles arbitrary edge lists instead. They're not meant to be
-merged; a linear flow and a dependency graph are genuinely different
-shapes.
+used where a flat, deduplicated set of the files within a given depth is
+needed rather than a nested tree.
 
 ## Onboarding path and change impact — two more graph consumers
 
@@ -149,8 +112,8 @@ then critical files, then everything else sorted by `importance`
 descending, capped at 12 total.
 
 `buildChangeImpact()` produces the `changeImpact` map — for every file,
-which features/flows reference it and which other files depend on it
-(`dependents`), so "if I change this file, what might break" has a direct
+which operations have their handler in it (`impacts`, operation ids) and which
+other files depend on it (`dependents`), so "if I change this file, what might break" has a direct
 answer per file in the snapshot. It uses its own private
 `buildReverseDependencies()`, structurally similar to but **not the same
 function** as `buildReverseGraph()` in `dependencyMap.ts` — this one
@@ -164,5 +127,4 @@ see ch. 4 for another example with relation-building.
 
 - Ch. 1 for how `entryPoints` and `references` feed critical-file scoring
 - Ch. 3 for how the graph resolves Express/Fastify router mounts
-- Ch. 6/8 for `businessFlow`, the narrative input to `generateFeatureFlows`
 - Commands ch. 4/5 for how `devmap map`/`devmap flow` expose this at the CLI

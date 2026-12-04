@@ -6,12 +6,6 @@ export interface StartHereItem {
   order: number;
 }
 
-export interface FeatureSummary {
-  name: string;
-  what: string;
-  entryFile?: string;
-}
-
 export interface AreaRow {
   name: string;
   operations: number;
@@ -39,7 +33,6 @@ export interface OnboardingModel {
 
   whatThisIs: string;
   howItWorks: ConceptualStep[];
-  features: FeatureSummary[];
   /** From the operation map; empty for a project without operations. */
   areas: AreaRow[];
   /** Areas in the map; `areas` holds the largest. */

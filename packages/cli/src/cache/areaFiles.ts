@@ -59,7 +59,9 @@ function operationLine(operation: Operation, folder: string, declared: string[])
   const serverAction = operation.kind === "action" && !operation.method;
   const location = operation.file.slice(folder.length);
   const writes = modelsOf(operation.data, "write", declared);
-  const reads = modelsOf(operation.data, "read", declared).filter((model) => !writes.includes(model));
+  // A layout loads for every page under it; the trace shows those reads, the page line would only repeat them.
+  const own = operation.kind === "page" ? operation.data.filter((access) => !access.via?.startsWith("layout ")) : operation.data;
+  const reads = modelsOf(own, "read", declared).filter((model) => !writes.includes(model));
   const checks = [...new Set(operation.guards.map((guard) => guard.name))];
 
   return [

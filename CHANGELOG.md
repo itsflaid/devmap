@@ -6,6 +6,11 @@ All notable changes to DevMap are documented in this file.
 
 ### Fixed
 
+- A wrapper that verifies a signature (`verifySignatureAppRouter`, `verifySignature...`) is read as
+  the operation's access check, so a signed webhook no longer shows "no check found"
+- Area files no longer list on a page the reads it only inherits from a layout (a SvelteKit
+  `+layout.server.ts` that loads for the owner made `/login` and `/help` read `Product`);
+  `devmap trace` still shows them as "via layout"
 - A Prisma `create`, `update` or `upsert` that writes related rows through `data` (`items: { create: [...] }`,
   also behind `...(flag && { ... })`) now lists the related model as written. Relation names come
   from the schema; `connect`, `disconnect` and `set` are not writes

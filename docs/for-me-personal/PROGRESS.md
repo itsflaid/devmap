@@ -1,6 +1,11 @@
 # Progress DevMap
 
-Terakhir diperbarui: 2026-12-04
+Terakhir diperbarui: 2026-12-12
+
+## Update 2026-12-12 (rilis 0.11.1)
+
+- Branch `release/0.11.1`: versi 0.11.1 di `package.json` dan `server.json`, CHANGELOG `[Unreleased]` jadi `[0.11.1]`. Tag, GitHub Release dan `npm publish` dilakukan Fadil sendiri setelah merge.
+- Isi: wrapper signature (mis. `verifySignatureAppRouter`) dibaca sebagai access check, reads dari layout tidak lagi bocor ke baris halaman di `.devmap/areas`, dan nested write Prisma (`items: { create }`) mencatat model terkait.
 
 ## Update 2026-12-04 (rilis 0.11.0)
 

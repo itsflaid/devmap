@@ -4,6 +4,14 @@ All notable changes to DevMap are documented in this file.
 
 ## [Unreleased]
 
+### Planned
+
+- Go, Java, C# and PHP (PSR-4) import resolution, after JS/TS is mature
+- Public benchmark results
+- Feedback-driven fixes from the `0.2.0` beta
+
+## [0.11.1] - 2026-12-12
+
 ### Fixed
 
 - A wrapper that verifies a signature (`verifySignatureAppRouter`, `verifySignature...`) is read as
@@ -14,12 +22,6 @@ All notable changes to DevMap are documented in this file.
 - A Prisma `create`, `update` or `upsert` that writes related rows through `data` (`items: { create: [...] }`,
   also behind `...(flag && { ... })`) now lists the related model as written. Relation names come
   from the schema; `connect`, `disconnect` and `set` are not writes
-
-### Planned
-
-- Go, Java, C# and PHP (PSR-4) import resolution, after JS/TS is mature
-- Public benchmark results
-- Feedback-driven fixes from the `0.2.0` beta
 
 ## [0.11.0] - 2026-12-04
 
@@ -650,7 +652,8 @@ Initial early beta release.
 - Token-efficiency benchmarks are not yet published
 - External user feedback will be collected after the beta is published
 
-[Unreleased]: https://github.com/itsflaid/devmap/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/itsflaid/devmap/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/itsflaid/devmap/releases/tag/v0.11.1
 [0.11.0]: https://github.com/itsflaid/devmap/releases/tag/v0.11.0
 [0.10.0]: https://github.com/itsflaid/devmap/releases/tag/v0.10.0
 [0.9.4]: https://github.com/itsflaid/devmap/releases/tag/v0.9.4

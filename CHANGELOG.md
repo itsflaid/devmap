@@ -11,6 +11,9 @@ All notable changes to DevMap are documented in this file.
 - Area files no longer list on a page the reads it only inherits from a layout (a SvelteKit
   `+layout.server.ts` that loads for the owner made `/login` and `/help` read `Product`);
   `devmap trace` still shows them as "via layout"
+- A Prisma `create`, `update` or `upsert` that writes related rows through `data` (`items: { create: [...] }`,
+  also behind `...(flag && { ... })`) now lists the related model as written. Relation names come
+  from the schema; `connect`, `disconnect` and `set` are not writes
 
 ### Planned
 

@@ -12,7 +12,11 @@ export type DataModels = {
   prisma: Map<string, string>;
   /** Declarations of Drizzle tables, by variable name. */
   drizzle: Map<string, ts.Declaration[]>;
+  /** Prisma relation fields: model, then field name, then the model it points to. */
+  relations: Map<string, Map<string, string>>;
 };
+
+export type PrismaRelation = { model: string; field: string; target: string };
 
 export const RAW_SQL = "(raw SQL)";
 
@@ -32,7 +36,11 @@ const REPOSITORY_WRITE = /^(?:save|insert|update|delete|remove|softDelete|softRe
 
 const TABLE_FACTORY = /(?:^|\.)(?:pgTable|mysqlTable|sqliteTable|table)$/;
 
-export function collectDataModels(program: SourceProgram, prismaModels: string[]): DataModels {
+export function collectDataModels(
+  program: SourceProgram,
+  prismaModels: string[],
+  prismaRelations: PrismaRelation[] = []
+): DataModels {
   const drizzle = new Map<string, ts.Declaration[]>();
 
   for (const path of program.paths) {
@@ -58,8 +66,19 @@ export function collectDataModels(program: SourceProgram, prismaModels: string[]
 
   return {
     prisma: new Map(prismaModels.map((name) => [name.charAt(0).toLowerCase() + name.slice(1), name])),
-    drizzle
+    drizzle,
+    relations: groupRelations(prismaRelations)
   };
+}
+
+function groupRelations(relations: PrismaRelation[]): Map<string, Map<string, string>> {
+  const grouped = new Map<string, Map<string, string>>();
+  for (const { model, field, target } of relations) {
+    const fields = grouped.get(model) ?? new Map<string, string>();
+    fields.set(field, target);
+    grouped.set(model, fields);
+  }
+  return grouped;
 }
 
 export function readDataAccess(
@@ -77,6 +96,85 @@ export function readDataAccess(
     ?? repositoryAccess(call, operation, target, program)
     ?? supabaseAccess(call, operation, target)
     ?? rawAccess(operation);
+}
+
+// `connect`, `disconnect` and `set` only link rows, so they leave the related table as it is.
+const NESTED_WRITES = new Set([
+  "create", "createMany", "connectOrCreate", "update", "updateMany", "upsert", "delete", "deleteMany"
+]);
+const NESTED_DEPTH = 3;
+
+/**
+ * Writes a Prisma call makes to related tables through its `data`: `message.create({ data: {
+ * checklistItems: { create: [...] } } })` also writes `ChecklistItem`. Relation names come from
+ * the schema, never from guessing at plurals.
+ */
+export function readNestedWrites(call: ts.CallExpression, models: DataModels): Access[] {
+  const callee = unwrapExpression(call.expression);
+  if (!ts.isPropertyAccessExpression(callee) || !["create", "update", "upsert"].includes(callee.name.text)) return [];
+  const target = unwrapExpression(callee.expression);
+  if (!ts.isPropertyAccessExpression(target) || !PRISMA_RECEIVER.test(target.expression.getText())) return [];
+  const model = models.prisma.get(target.name.text);
+  const [first] = call.arguments;
+  const options = first ? unwrapExpression(first) : undefined;
+  if (!model || !options || !ts.isObjectLiteralExpression(options)) return [];
+
+  const found = new Map<string, Access>();
+  const visit = (object: ts.ObjectLiteralExpression, owner: string, depth: number) => {
+    const relations = models.relations.get(owner);
+    if (!relations || depth > NESTED_DEPTH) return;
+    for (const property of object.properties) {
+      if (ts.isSpreadAssignment(property)) {
+        for (const spread of spreadLiterals(unwrapExpression(property.expression))) visit(spread, owner, depth);
+        continue;
+      }
+      if (!ts.isPropertyAssignment(property)) continue;
+      const related = relations.get(propertyKeyName(property.name) ?? "");
+      const value = unwrapExpression(property.initializer);
+      if (!related || !ts.isObjectLiteralExpression(value)) continue;
+      for (const step of value.properties) {
+        const key = ts.isPropertyAssignment(step) && step.name ? propertyKeyName(step.name) : undefined;
+        if (!key || !NESTED_WRITES.has(key)) continue;
+        found.set(`${related}.${key}`, { model: related, operation: key, access: "write" });
+        for (const inner of literalsOf(unwrapExpression((step as ts.PropertyAssignment).initializer))) {
+          visit(inner, related, depth + 1);
+        }
+      }
+    }
+  };
+
+  // `upsert` carries two bodies, and `update` calls on a nested level wrap theirs in `data`.
+  for (const property of options.properties) {
+    const key = ts.isPropertyAssignment(property) && property.name ? propertyKeyName(property.name) : undefined;
+    if (key !== "data" && key !== "create" && key !== "update") continue;
+    for (const body of literalsOf(unwrapExpression((property as ts.PropertyAssignment).initializer))) visit(body, model, 1);
+  }
+  return [...found.values()];
+}
+
+/** `...(flag && { items: {...} })` and `...(flag ? { a } : { b })`: the objects that may be spread in. */
+function spreadLiterals(value: ts.Expression): ts.ObjectLiteralExpression[] {
+  if (ts.isObjectLiteralExpression(value)) return [value];
+  if (ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+    return spreadLiterals(unwrapExpression(value.right));
+  }
+  if (ts.isConditionalExpression(value)) {
+    return [...spreadLiterals(unwrapExpression(value.whenTrue)), ...spreadLiterals(unwrapExpression(value.whenFalse))];
+  }
+  return [];
+}
+
+function literalsOf(value: ts.Expression): ts.ObjectLiteralExpression[] {
+  if (ts.isObjectLiteralExpression(value)) {
+    const wrapped = value.properties.flatMap((property) =>
+      ts.isPropertyAssignment(property) && property.name && ["data", "create", "update"].includes(propertyKeyName(property.name) ?? "")
+        ? literalsOf(unwrapExpression(property.initializer))
+        : []);
+    return [value, ...wrapped];
+  }
+  return ts.isArrayLiteralExpression(value)
+    ? value.elements.flatMap((element) => literalsOf(unwrapExpression(element)))
+    : [];
 }
 
 /** `prisma.$queryRaw` written as a tagged template, and `db.execute(sql\`...\`)`. */

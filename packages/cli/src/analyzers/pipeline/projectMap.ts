@@ -200,6 +200,11 @@ export async function createProjectMap(
         graph,
         resolve: createImportResolver(files, aliasMappings),
         prismaModels: entityGraph.source === "prisma" ? entityGraph.entityNames : [],
+        prismaRelations: entityGraph.source === "prisma"
+          ? entityGraph.entities.flatMap((entity) => entity.fields
+            .filter((field) => field.isRelation)
+            .map((field) => ({ model: entity.name, field: field.name, target: field.type })))
+          : [],
         libraryEntries: manifestEntries.filter((entry) => entry.kind === "main").map((entry) => entry.path)
       });
       activeSpinner.succeed(`Mapped ${operations.operations.length} operations`);

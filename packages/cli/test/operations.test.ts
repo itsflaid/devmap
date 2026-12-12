@@ -998,3 +998,52 @@ test("area files leave out reads a page only inherits from a layout", async () =
     assert.match(text.split("\n").find((line) => line.includes("PAGE /notes")) ?? "", /reads notes/);
   });
 });
+
+test("nested Prisma writes count for the related model, and connect does not", async () => {
+  await withMap({
+    "package.json": pkg({ next: "16.0.0", react: "19.0.0", "@prisma/client": "6.0.0" }),
+    "next.config.mjs": "export default {};\n",
+    "prisma/schema.prisma": lines(
+      "model Note {", "  id Int @id", "  items Item[]", "  tags Tag[]", "}",
+      "model Item {", "  id Int @id", "  noteId Int", "  note Note @relation(fields: [noteId], references: [id])",
+      "  comments Comment[]", "}",
+      "model Comment {", "  id Int @id", "  itemId Int", "  item Item @relation(fields: [itemId], references: [id])", "}",
+      "model Tag {", "  id Int @id", "  notes Note[]", "}"
+    ),
+    "src/lib/prisma.ts": lines('import { PrismaClient } from "@prisma/client";', "export const prisma = new PrismaClient();"),
+    "src/app/api/notes/route.ts": lines(
+      'import { prisma } from "@/lib/prisma";',
+      "export async function POST() {",
+      "  const note = await prisma.note.create({",
+      "    data: { items: { create: [{ comments: { create: { text: 1 } } }] }, tags: { connect: [{ id: 1 }] } }",
+      "  });",
+      "  return Response.json(note);",
+      "}"
+    ),
+    "src/app/api/notes/[id]/route.ts": lines(
+      'import { prisma } from "@/lib/prisma";',
+      "export async function PUT() {",
+      "  await prisma.note.update({ where: { id: 1 }, data: { items: { updateMany: { where: { id: 2 }, data: {} } } } });",
+      "  return Response.json({});",
+      "}"
+    ),
+    "src/app/api/spread/route.ts": lines(
+      'import { prisma } from "@/lib/prisma";',
+      "export async function POST(request: Request) {",
+      "  const withItems = (await request.json()).items;",
+      "  await prisma.note.create({ data: { ...(withItems && { items: { create: [{}] } }) } });",
+      "  return Response.json({});",
+      "}"
+    )
+  }, (_map, operations) => {
+    assert.ok(access(operation(operations, "POST /api/spread").data).includes("Item.create"), "a conditional spread still writes");
+    const create = access(operation(operations, "POST /api/notes").data);
+    assert.ok(create.includes("Note.create"), create.join(", "));
+    assert.ok(create.includes("Item.create"), create.join(", "));
+    assert.ok(create.includes("Comment.create"), create.join(", "));
+    assert.ok(!create.some((item) => item.startsWith("Tag.")), `connect only links: ${create.join(", ")}`);
+
+    const update = access(operation(operations, "PUT /api/notes/[id]").data);
+    assert.ok(update.includes("Item.updateMany"), update.join(", "));
+  });
+});

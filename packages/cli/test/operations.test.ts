@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { matchRoute } from "../src/analyzers/operations/clientCalls.js";
-import type { DataAccess, Operation, OperationMap } from "../src/analyzers/operations/index.js";
+import { lacksCheck, type DataAccess, type Operation, type OperationMap } from "../src/analyzers/operations/index.js";
 import { findOperations } from "../src/analyzers/operations/query.js";
 import { createProjectMap, type ProjectMap } from "../src/analyzers/pipeline/projectMap.js";
 import { writeAgentNavigationFiles } from "../src/cache/agentNavigation.js";
@@ -937,5 +937,64 @@ test("exports of workspace packages are named by package (one-function packages 
     assert.equal(operations.operations.length, 200);
     assert.deepEqual([...new Set(operations.operations.map((item) => item.area))].sort(), ["c", "other"]);
     assert.match((operations.limits ?? []).join(" "), /first 200/);
+  });
+});
+
+test("a signature-verifying wrapper from a package counts as the access check", async () => {
+  await withMap({
+    "package.json": pkg({ next: "16.0.0", react: "19.0.0", "@upstash/qstash": "2.0.0" }),
+    "next.config.mjs": "export default {};\n",
+    "src/app/api/hook/route.ts": lines(
+      'import { verifySignatureAppRouter } from "@upstash/qstash/nextjs";',
+      "async function handler(_request: Request) {",
+      "  return Response.json({ ok: true });",
+      "}",
+      "export const POST = verifySignatureAppRouter(handler);"
+    )
+  }, (_map, operations) => {
+    const hook = operation(operations, "POST /api/hook");
+    assert.deepEqual(hook.wrappers, ["verifySignatureAppRouter"]);
+    assert.deepEqual(hook.guards.map((guard) => guard.name), ["verifySignatureAppRouter"]);
+    assert.equal(lacksCheck(hook), false);
+  });
+});
+
+test("area files leave out reads a page only inherits from a layout", async () => {
+  await withMap({
+    "package.json": pkg({ "@sveltejs/kit": "2.0.0", svelte: "5.0.0", "drizzle-orm": "0.40.0" }),
+    "src/lib/server/schema.ts": lines(
+      'import { pgTable, text } from "drizzle-orm/pg-core";',
+      'export const products = pgTable("products", { id: text("id"), businessId: text("business_id") });',
+      'export const notes = pgTable("notes", { id: text("id"), userId: text("user_id") });',
+      "export const db: any = {};"
+    ),
+    "src/routes/+layout.server.ts": lines(
+      'import { eq } from "drizzle-orm";',
+      'import { db, products } from "../lib/server/schema";',
+      "export const load = async ({ locals }: any) => {",
+      "  if (!locals.user) return {};",
+      "  return { products: await db.select().from(products).where(eq(products.businessId, locals.user.businessId)) };",
+      "};"
+    ),
+    "src/routes/login/+page.svelte": "<h1>Login</h1>\n",
+    "src/routes/notes/+page.server.ts": lines(
+      'import { eq } from "drizzle-orm";',
+      'import { db, notes } from "../../lib/server/schema";',
+      "export const load = async ({ locals }: any) => ({",
+      "  notes: await db.select().from(notes).where(eq(notes.userId, locals.user.id))",
+      "});"
+    ),
+    "src/routes/notes/+page.svelte": "<h1>Notes</h1>\n"
+  }, async (map, operations, root) => {
+    const login = operation(operations, "PAGE /login");
+    assert.ok(access(login.data).some((item) => item.startsWith("products.")), "the trace still shows the layout read");
+
+    await writeAgentNavigationFiles(root, map);
+    const folder = join(root, ".devmap", "areas");
+    const areas = await Promise.all((await readdir(folder)).map((name) => readFile(join(folder, name), "utf8")));
+    const text = areas.join("\n");
+    assert.match(text, /PAGE \/login[^\n]*/);
+    assert.doesNotMatch(text.split("\n").find((line) => line.includes("PAGE /login")) ?? "", /reads/);
+    assert.match(text.split("\n").find((line) => line.includes("PAGE /notes")) ?? "", /reads notes/);
   });
 });

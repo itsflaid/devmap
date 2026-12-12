@@ -1,7 +1,7 @@
 import { ts } from "ts-morph";
 import { unwrapExpression } from "../detectors/astUtils.js";
 import { hasDirective } from "./directives.js";
-import { readDataAccess, readTaggedSql, RAW_SQL, type Access, type DataModels } from "./dataAccess.js";
+import { readDataAccess, readNestedWrites, readTaggedSql, RAW_SQL, type Access, type DataModels } from "./dataAccess.js";
 import { errorCodeOf, isAuthCode } from "./errorCodes.js";
 import { calleeName, declarationsOf, functionsOf } from "./resolve.js";
 import type { SourceProgram } from "./sourceProgram.js";
@@ -268,6 +268,7 @@ function readSteps(
       const access = readDataAccess(node, models, program);
       if (access) {
         record(access, node);
+        for (const nested of readNestedWrites(node, models)) record(nested, node);
       } else if (node.expression.kind !== ts.SyntaxKind.ImportKeyword) {
         const callee = unwrapExpression(node.expression);
         if (isSessionRead(callee, program)) {

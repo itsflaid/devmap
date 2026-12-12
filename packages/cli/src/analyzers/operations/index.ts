@@ -4,7 +4,7 @@ import { isArchitectureSource, type FileGraph, type ImportResolver } from "../gr
 import { compareText } from "../../utils/compare.js";
 import { assignAreas } from "./areas.js";
 import { linkCallers } from "./callers.js";
-import { collectDataModels } from "./dataAccess.js";
+import { collectDataModels, type PrismaRelation } from "./dataAccess.js";
 import { exportedMethods, resolveEndpoint } from "./endpoints.js";
 import { findCommands, findExports } from "./fallback.js";
 import { createFactCollector, type FactCollector, type FoundAccess } from "./facts.js";
@@ -26,6 +26,7 @@ export type OperationInput = {
   graph: FileGraph;
   resolve: ImportResolver;
   prismaModels: string[];
+  prismaRelations?: PrismaRelation[];
   /** The files a package publishes as its root; a library's public functions are read from them. */
   libraryEntries?: string[];
 };
@@ -45,7 +46,7 @@ export function buildOperationMap(input: OperationInput): OperationMap {
   const { files, routes, graph, resolve } = input;
   // Tests and samples never answer requests, and leaving them out halves the parse on some projects.
   const program = createSourceProgram(files.filter((file) => isArchitectureSource(file.path)), resolve);
-  const collect = createFactCollector(program, collectDataModels(program, input.prismaModels));
+  const collect = createFactCollector(program, collectDataModels(program, input.prismaModels, input.prismaRelations));
 
   const pagesPerFile = new Map<string, number>();
   for (const route of routes) {

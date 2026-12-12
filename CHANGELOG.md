@@ -4,6 +4,12 @@ All notable changes to DevMap are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- A Prisma `create`, `update` or `upsert` that writes related rows through `data` (`items: { create: [...] }`,
+  also behind `...(flag && { ... })`) now lists the related model as written. Relation names come
+  from the schema; `connect`, `disconnect` and `set` are not writes
+
 ### Planned
 
 - Go, Java, C# and PHP (PSR-4) import resolution, after JS/TS is mature

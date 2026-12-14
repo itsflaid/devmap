@@ -4,6 +4,18 @@ All notable changes to DevMap are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Fastify routes written as a chain (`fastify.post(...).get(...)`, one per line) are detected; before,
+  a plugin written that way had no routes
+- A Fastify route from `register(plugin, { prefix })` now points at its handler in the plugin file,
+  so its checks and data access are read instead of "handler not found"
+- `fastify.addHook("preHandler" | "onRequest" | ..., auth)` counts as the access check of the routes
+  of its own plugin and the plugins nested in it, and only of routes registered after it
+- Nest `consumer.apply(AuthMiddleware).forRoutes(...)` counts for the routes it names literally (a
+  path, `{ path, method }` or the controller); a call with `.exclude(...)` is still left out
+- A chained route reports the line of its verb, not the line the chain starts on
+
 ### Planned
 
 - Go, Java, C# and PHP (PSR-4) import resolution, after JS/TS is mature

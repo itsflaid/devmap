@@ -155,7 +155,9 @@ function registeredHandler(
     ...pathMiddleware(source, match.call, program),
     ...match.middleware
   ];
-  const resolved = resolveValue(match.handler, match.call.expression, program, outer);
+  // In a chain, the line of the verb is the line of the route, not the line the chain starts on.
+  const at = ts.isPropertyAccessExpression(match.call.expression) ? match.call.expression.name : match.call.expression;
+  const resolved = resolveValue(match.handler, at, program, outer);
   if (matches.length > 1) resolved.gaps.push("several handlers match this path; the first one is shown");
   return resolved;
 }
@@ -216,6 +218,7 @@ function sharedMiddleware(source: ts.SourceFile, route: ts.CallExpression): Wrap
     }
   }
   if (!ts.isIdentifier(root)) return found;
+  found.push(...pluginHooks(source, route, root));
 
   walk(source, (node) => {
     if (
@@ -230,6 +233,48 @@ function sharedMiddleware(source: ts.SourceFile, route: ts.CallExpression): Wrap
     if (first && !ts.isStringLiteralLike(first)) found.push(...node.arguments.flatMap(middlewareOf));
   });
   return found;
+}
+
+/**
+ * Fastify `fastify.addHook("preHandler", auth)` runs for the routes of its own plugin and the
+ * plugins nested inside it, and only for routes registered after it. A hook inside a nested
+ * `register(async (fastify) => { ... })` therefore leaves the routes outside it alone.
+ */
+function pluginHooks(source: ts.SourceFile, route: ts.CallExpression, root: ts.Identifier): Wrapper[] {
+  const scopeOfRoute = ancestorScopes(route);
+  const found: Wrapper[] = [];
+
+  walk(source, (node) => {
+    if (
+      !ts.isCallExpression(node)
+      || !ts.isPropertyAccessExpression(node.expression)
+      || node.expression.name.text !== "addHook"
+      || node.pos >= route.pos
+    ) return;
+    const receiver = unwrapExpression(node.expression.expression);
+    const [name, handler] = node.arguments;
+    if (!ts.isIdentifier(receiver) || receiver.text !== root.text || !handler) return;
+    if (!ts.isStringLiteralLike(name) || !ROUTE_HOOKS.has(name.text)) return;
+    if (scopeOfRoute.includes(ownScope(node))) found.push(...middlewareOf(handler));
+  });
+  return found;
+}
+
+function ownScope(node: ts.Node): ts.Node {
+  let current: ts.Node = node.parent;
+  while (current.parent && !ts.isFunctionLike(current)) current = current.parent;
+  return current;
+}
+
+function ancestorScopes(node: ts.Node): ts.Node[] {
+  const scopes: ts.Node[] = [];
+  let scope = ownScope(node);
+  scopes.push(scope);
+  while (scope.parent) {
+    scope = ownScope(scope);
+    scopes.push(scope);
+  }
+  return scopes;
 }
 
 /** Guards mounted on a path of the same router: `app.use("/admin/*", requireAdmin)`. */
@@ -316,24 +361,91 @@ function decoratorHandler(
       const guards = [...decoratorsOf(statement), ...decorators]
         .filter((decorator) => decorator.name === "UseGuards")
         .flatMap((decorator) => decorator.args.flatMap(middlewareOf));
+      const middleware = moduleMiddleware(program, path, method, statement);
       const resolved = resolveValue(member, member, program);
       for (const guard of guards) {
         resolved.entries.push(...guardEntries(guard, program));
         resolved.wrappers.push(guard.label);
       }
-      resolved.guards = guards.map((guard) => ({ name: guard.label, errors: [] }));
+      for (const item of middleware) {
+        resolved.entries.push(...guardEntries(item, program, "use"));
+        resolved.wrappers.push(item.label);
+      }
+      resolved.guards = [
+        ...guards,
+        ...middleware.filter((item) => GUARD_NAME.test(item.label))
+      ].map((guard) => ({ name: guard.label, errors: [] }));
       return resolved;
     }
   }
   return undefined;
 }
 
-/** A Nest guard is a class: what it checks is in `canActivate`. */
-function guardEntries(guard: Wrapper, program: SourceProgram) {
+/**
+ * Nest `consumer.apply(AuthMiddleware).forRoutes({ path: "user", method: RequestMethod.GET })`
+ * in a module. Only literal targets count: a path, a `{ path, method }` object or the controller
+ * class itself. A call with `.exclude(...)` is left out, since which routes it skips is not read.
+ */
+function moduleMiddleware(
+  program: SourceProgram,
+  path: string,
+  method: string | undefined,
+  controller: ts.ClassDeclaration
+): Wrapper[] {
+  const found: Wrapper[] = [];
+
+  for (const file of program.paths) {
+    const source = program.get(file);
+    if (!source?.text.includes(".forRoutes(")) continue;
+    walk(source, (node) => {
+      if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return;
+      if (node.expression.name.text !== "forRoutes") return;
+      const { calls } = unwindChain(node);
+      const apply = calls.find((call) => call.name === "apply");
+      if (!apply || calls.some((call) => call.name === "exclude")) return;
+      if (node.arguments.some((target) => targetsRoute(target, path, method, controller))) {
+        found.push(...apply.args.flatMap(middlewareOf));
+      }
+    });
+  }
+  return found;
+}
+
+function targetsRoute(
+  target: ts.Expression,
+  path: string,
+  method: string | undefined,
+  controller: ts.ClassDeclaration
+): boolean {
+  const node = unwrapExpression(target);
+  if (ts.isIdentifier(node)) return node.text === controller.name?.text;
+  if (ts.isStringLiteralLike(node)) return pathCovers(node.text, path);
+  if (!ts.isObjectLiteralExpression(node)) return false;
+
+  const read = (name: string) => node.properties.find((property): property is ts.PropertyAssignment =>
+    ts.isPropertyAssignment(property) && propertyKeyName(property.name) === name);
+  const declaredPath = read("path");
+  if (!declaredPath || !ts.isStringLiteralLike(declaredPath.initializer)) return false;
+  if (!pathCovers(declaredPath.initializer.text, path)) return false;
+
+  const declared = read("method")?.initializer.getText().split(".").pop()?.toUpperCase();
+  return !declared || declared === "ALL" || !method || declared === method.toUpperCase();
+}
+
+/** `*` in a Nest route path stands for anything. */
+function pathCovers(pattern: string, path: string): boolean {
+  const normal = joinRoutePaths(pattern);
+  if (!normal.includes("*")) return normal === joinRoutePaths(path);
+  const expression = normal.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+  return new RegExp(`^${expression}$`).test(joinRoutePaths(path));
+}
+
+/** A Nest guard is a class: what it checks is in `canActivate`; middleware in `use`. */
+function guardEntries(guard: Wrapper, program: SourceProgram, entry = "canActivate") {
   const methods = declarationsOf(guard.callee, program)
     .filter(ts.isClassDeclaration)
     .flatMap((declaration) => declaration.members.filter((member) =>
-      ts.isMethodDeclaration(member) && member.name.getText() === "canActivate"));
+      ts.isMethodDeclaration(member) && member.name.getText() === entry));
   return methods.length > 0
     ? methods.map((node) => ({ node, wrapper: guard.label }))
     : wrapperEntries(guard);

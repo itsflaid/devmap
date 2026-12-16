@@ -371,7 +371,8 @@ function detectFastifyRoutes(
           path: composeMountPath(register.prefix, subPath),
           file: register.file,
           kind: "api",
-          methods
+          methods,
+          ...(target.path !== register.file ? { handler: target.path } : {})
         });
       }
     }
@@ -475,9 +476,46 @@ function collectFastifyRoutes(content: string): Array<[string, string[]]> {
   const methodsByPath = new Map<string, Set<string>>();
   addRouteMethods(methodsByPath, content, FASTIFY_ROUTE_PATTERN);
   addRouteMethods(methodsByPath, content, FASTIFY_OBJECT_ROUTE_PATTERN);
+  for (const [method, path] of chainedFastifyRoutes(content)) {
+    const methods = methodsByPath.get(path) ?? new Set<string>();
+    methods.add(method);
+    methodsByPath.set(path, methods);
+  }
   return [...methodsByPath]
     .map(([path, methods]) => [path, [...methods].sort()] as [string, string[]])
     .sort(([left], [right]) => compareText(left, right));
+}
+
+const CHAIN_OPEN = /^\s*(?:fastify|app|server)\s*$|^\s*(?:fastify|app|server)\.(?:get|post|put|patch|delete|options|head)\(/i;
+const CHAIN_ROUTE = /^\s*\.(get|post|put|patch|delete|options|head)\(\s*["'`]([^"'`]+)["'`]/i;
+
+/**
+ * Routes written as a chain, one per line:
+ * `fastify\n  .post("/a", h)\n  .get("/b", h)`. The chain ends at the first `;` that is
+ * outside every bracket, so a multi-line inline handler does not cut it short.
+ */
+function chainedFastifyRoutes(content: string): Array<[string, string]> {
+  const found: Array<[string, string]> = [];
+  let depth = 0;
+  let open = false;
+
+  for (const line of content.split("\n")) {
+    const code = line.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '""');
+    if (!open && CHAIN_OPEN.test(line) && !code.trimEnd().endsWith(";")) {
+      open = true;
+      depth = 0;
+    }
+    if (!open) continue;
+
+    const route = CHAIN_ROUTE.exec(line);
+    if (route && depth === 0) found.push([route[1].toUpperCase(), route[2]]);
+    for (const character of code) {
+      if ("({[".includes(character)) depth += 1;
+      else if (")}]".includes(character)) depth -= 1;
+    }
+    if (depth <= 0 && (code.trimEnd().endsWith(";") || line.trim() === "")) open = false;
+  }
+  return found;
 }
 
 function addRouteMethods(

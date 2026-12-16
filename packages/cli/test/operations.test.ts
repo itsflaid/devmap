@@ -1047,3 +1047,103 @@ test("nested Prisma writes count for the related model, and connect does not", a
     assert.ok(update.includes("Item.updateMany"), update.join(", "));
   });
 });
+
+const FASTIFY_PACKAGE = pkg({ fastify: "4.0.0" });
+
+test("Fastify routes written as a chain are mapped", async () => {
+  await withMap({
+    "package.json": FASTIFY_PACKAGE,
+    "src/index.js": lines(
+      'const follow = require("./follow");',
+      "const fastify = require('fastify')();",
+      'fastify.register(follow, { prefix: "/api" });'
+    ),
+    "src/follow.js": lines(
+      "module.exports = async function (fastify) {",
+      "  fastify",
+      "    .post('/follow', async (req) => {",
+      "      const body = req.body;",
+      "      return body;",
+      "    })",
+      "    .get('/following/me', getMine)",
+      "    .get('/followers/:userId', { schema: {} }, getFollowers);",
+      "  fastify.get('/later', getMine);",
+      "};",
+      "async function getMine() { return []; }",
+      "async function getFollowers() { return []; }"
+    )
+  }, (_map, operations) => {
+    const ids = operations.operations.map((item) => item.id).sort();
+    assert.deepEqual(ids, [
+      "GET /api/followers/:userId", "GET /api/following/me", "GET /api/later", "POST /api/follow"
+    ]);
+  });
+});
+
+test("a Fastify addHook guards the routes of its own plugin and not the ones outside it", async () => {
+  await withMap({
+    "package.json": FASTIFY_PACKAGE,
+    "src/index.js": lines(
+      'const users = require("./users");',
+      'const fastify = require("fastify")();',
+      'fastify.register(users, { prefix: "/api" });'
+    ),
+    "src/users.js": lines(
+      "module.exports = async function (fastify) {",
+      "  fastify.post('/login', loginHandler);",
+      "  fastify.register(async function (fastify) {",
+      "    fastify.addHook('preHandler', fastify.authPreHandler);",
+      "    fastify.get('/me', meHandler);",
+      "  });",
+      "};",
+      "async function loginHandler() { return {}; }",
+      "async function meHandler() { return {}; }"
+    )
+  }, (_map, operations) => {
+    assert.equal(lacksCheck(operation(operations, "POST /api/login")), true);
+    const me = operation(operations, "GET /api/me");
+    assert.equal(lacksCheck(me), false);
+    assert.deepEqual(me.guards.map((guard) => guard.name), ["fastify.authPreHandler"]);
+  });
+});
+
+test("Nest middleware named in forRoutes counts for the routes it names", async () => {
+  await withMap({
+    "package.json": pkg({ "@nestjs/core": "10.0.0", "@nestjs/common": "10.0.0" }),
+    "src/app.module.ts": lines(
+      'import { MiddlewareConsumer, Module, RequestMethod } from "@nestjs/common";',
+      'import { AuthMiddleware } from "./auth.middleware";',
+      'import { UserController } from "./user.controller";',
+      "@Module({ controllers: [UserController] })",
+      "export class AppModule {",
+      "  configure(consumer: MiddlewareConsumer) {",
+      "    consumer.apply(AuthMiddleware).forRoutes(",
+      "      { path: 'user', method: RequestMethod.GET },",
+      "      { path: 'user', method: RequestMethod.PUT }",
+      "    );",
+      "  }",
+      "}"
+    ),
+    "src/auth.middleware.ts": lines(
+      "export class AuthMiddleware {",
+      "  use(req: any, _res: any, next: () => void) {",
+      "    if (!req.headers.authorization) throw new Error('unauthorized');",
+      "    next();",
+      "  }",
+      "}"
+    ),
+    "src/user.controller.ts": lines(
+      'import { Controller, Get, Post, Put } from "@nestjs/common";',
+      "@Controller()",
+      "export class UserController {",
+      "  @Get('user') me() { return {}; }",
+      "  @Put('user') save() { return {}; }",
+      "  @Post('user') create() { return {}; }",
+      "}"
+    )
+  }, (_map, operations) => {
+    assert.equal(lacksCheck(operation(operations, "GET /user")), false);
+    assert.equal(lacksCheck(operation(operations, "PUT /user")), false);
+    assert.equal(lacksCheck(operation(operations, "POST /user")), true, "POST is not in forRoutes");
+  });
+});

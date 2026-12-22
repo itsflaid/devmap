@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { buildTraceDiagram } from "../analyzers/operations/diagram.js";
-import { formatModels, formatModelUsage, formatOperations } from "../analyzers/operations/format.js";
+import { describeUiFile, findUiFiles, type UiFile } from "../analyzers/operations/ui.js";
+import { formatModels, formatModelUsage, formatOperations, formatUiFile } from "../analyzers/operations/format.js";
 import {
   declaredModels,
   findOperations,
@@ -44,6 +45,8 @@ export type TraceResult = {
   notes: string[];
   /** Mermaid sequence diagrams, one per card shown; only with `diagram`. */
   diagrams?: string[];
+  /** Set when the target is a UI file rather than an operation. */
+  file?: UiFile;
   text: string;
   snapshot: { generatedAt: string; stale: boolean };
 };
@@ -120,8 +123,11 @@ export async function runTrace(target: string | undefined, options: TraceOptions
     };
   }
 
-  const matches = findOperations(map, query);
-  if (matches.length === 0) {
+  const found = findOperations(map, query);
+  const file = uiFileFor(map, query, found);
+  // With a file card, the operations worth adding are the ones that file calls.
+  const matches = file ? map.operations.filter((operation) => operation.callers.includes(file.file)) : found;
+  if (matches.length === 0 && !file) {
     const close = closest(map, query);
     throw new DevmapError(
       `No operation matches "${query}".`,
@@ -136,9 +142,12 @@ export async function runTrace(target: string | undefined, options: TraceOptions
     ? `${formatOperations(map, shown)}\n\n${rest.length} more match: ${rest.slice(0, 30).join(", ")}${
       rest.length > 30 ? ", …" : ""}`
     : formatOperations(map, shown);
-  const text = diagrams
-    ? `${cards}\n\n${diagrams.map((diagram) => `\`\`\`mermaid\n${diagram}\n\`\`\``).join("\n\n")}`
+  const answers = file
+    ? [formatUiFile(file, matches.map((operation) => operation.id)), ...(shown.length > 0 ? [cards] : [])].join("\n\n")
     : cards;
+  const text = diagrams?.length
+    ? `${answers}\n\n${diagrams.map((diagram) => `\`\`\`mermaid\n${diagram}\n\`\`\``).join("\n\n")}`
+    : answers;
   return {
     status: "ok",
     target: query,
@@ -148,6 +157,7 @@ export async function runTrace(target: string | undefined, options: TraceOptions
     shared: map.shared,
     notes: map.notes,
     ...(diagrams ? { diagrams } : {}),
+    ...(file ? { file } : {}),
     text,
     snapshot: meta
   };
@@ -185,6 +195,22 @@ export async function runData(model: string | undefined, options: DataOptions): 
   const fields = entities.find((entity) => entity.name === name)?.fields.filter((field) => !field.isRelation) ?? [];
   const text = formatModelUsage(usage, fields, options.limit ?? DEFAULT_USE_LIMIT, options.access);
   return { status: "ok", usage, text, snapshot: meta };
+}
+
+/**
+ * The file a target names, unless an operation answers it better: one declared
+ * in that file, or one whose id contains a target that is not a file name.
+ */
+function uiFileFor(map: OperationMap, query: string, found: Operation[]): UiFile | undefined {
+  if (!map.ui) return undefined;
+  const files = findUiFiles(map.ui, query);
+  if (files.length === 0 || found.some((operation) => files.includes(operation.file))) return undefined;
+  const named = found.some((operation) => operation.id.toLowerCase().includes(query.toLowerCase()));
+  if (named && !/[./]/.test(query)) return undefined;
+  if (files.length > 1) {
+    throw new DevmapError(`"${query}" matches multiple files.`, `Be more specific: ${files.slice(0, 8).join(", ")}`);
+  }
+  return describeUiFile(map.ui, files[0]!);
 }
 
 function operationMapOf(snapshot: ProjectMap): OperationMap {

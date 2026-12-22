@@ -28,7 +28,8 @@ export type LinkInput = {
   serverFiles: Set<string>;
 };
 
-export function linkCallers(input: LinkInput): void {
+/** Returns the import graph it walked, with barrels resolved. */
+export function linkCallers(input: LinkInput): FileGraph {
   const { operations, program, graph, actions, anchors, serverFiles } = input;
   const callers = new Map<Operation, Set<string>>();
   const add = (operation: Operation, file: string) => {
@@ -79,7 +80,8 @@ export function linkCallers(input: LinkInput): void {
     }
   }
 
-  const reverse = buildReverseGraph(declaringImports(program, graph));
+  const imports = declaringImports(program, graph);
+  const reverse = buildReverseGraph(imports);
   const browserFiles = new Map<string, boolean>();
   const browser = (file: string) => {
     let known = browserFiles.get(file);
@@ -109,6 +111,7 @@ export function linkCallers(input: LinkInput): void {
     const called = operation.kind === "page" ? uses.get(operation.path) : undefined;
     if (called) operation.uses = [...called];
   }
+  return imports;
 }
 
 function endpointsFor(call: HttpCall, endpoints: Operation[]): Operation[] {

@@ -17,6 +17,7 @@ const EXPORTS_AREA = "exports";
 const AREA_LIMIT = 25;
 const SPLIT_MINIMUM = 3;
 const AREA_MINIMUM = 2;
+const SITE_LIMIT = 12;
 
 const TRANSPORT_SEGMENT = /^(?:api|trpc|rest|v\d+)$/i;
 const DYNAMIC_SEGMENT = /[:[\]{}*]|^\$/;
@@ -34,9 +35,13 @@ export function assignAreas(operations: Operation[]): void {
   const items = operations.map((operation) => ({ operation, keys: areaKeys(operation) }));
   const top = groupBy(items, 0);
   const other: Item[] = [];
+  // A small site has one page per address; folding them all into `other` would say nothing.
+  const onePerPage = top.length <= SITE_LIMIT
+    && top.every((group) => group.items.length < AREA_MINIMUM)
+    && operations.filter((operation) => operation.kind === "page").length > 1;
 
   for (const group of top) {
-    if (group.items.length < AREA_MINIMUM) other.push(...group.items);
+    if (group.items.length < AREA_MINIMUM && !onePerPage) other.push(...group.items);
     else split(group.name, group.items, 1);
   }
   for (const { operation } of other) operation.area = OTHER_AREA;

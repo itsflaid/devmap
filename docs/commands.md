@@ -264,6 +264,8 @@ devmap trace "POST /api/snippets/[id]/copy"   # one operation by id
 devmap trace /api/snippets                    # every method of a path
 devmap trace post.create                      # a tRPC procedure
 devmap trace src/app/api/users/route.ts       # operations declared in a file
+devmap trace Hero                             # a component: its pages, users and imports
+devmap trace src/lib/data/project.ts          # any file a page reaches
 devmap trace /api/snippets --limit 10 --json
 devmap trace "POST /api/snippets" --diagram   # also a Mermaid sequence diagram
 ```
@@ -272,6 +274,25 @@ A target is matched, in this order, as an id, a path, the file that declares an
 operation, text inside an id or path, and a file that calls one. The first kind of
 match that finds anything wins. `/users/:id`, `/users/[id]` and `/users/{id}` are
 the same path.
+
+### Pages, Components and Modules
+
+A page card also has `uses`, the tree of components it imports (its layouts
+included, three levels deep), and `modules`, the other project files it reaches.
+Imports through a barrel count only for the names that are used. An import is not
+proof that a component is shown.
+
+A file a page reaches, named by path or by component name, gets a file card when no
+operation is declared in it:
+
+```txt
+src/lib/data/project.ts
+  pages     /
+            /projects
+  used by   src/lib/components/sections/Projects.svelte
+            src/routes/(app)/projects/+page.svelte
+  imports   src/lib/data/icons.ts
+```
 
 ### Output Example
 

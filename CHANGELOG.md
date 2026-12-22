@@ -4,6 +4,18 @@ All notable changes to DevMap are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- A page card lists the components it uses as a tree (layouts included) and the modules it reaches,
+  and area files name the components of each page
+- `devmap trace` (and `devmap_trace`) accepts a component name or any file a page reaches, and
+  answers which pages and files use it, what it imports and which API it calls
+
+### Changed
+
+- A small site with two or more pages and nothing to group now has one area per page or endpoint
+  instead of a single `other`
+
 ### Fixed
 
 - Fastify routes written as a chain (`fastify.post(...).get(...)`, one per line) are detected; before,

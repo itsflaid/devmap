@@ -27,6 +27,7 @@ resolver, the Prisma model names and the package entry files.
 | `clientCalls.ts`, `callers.ts`, `directives.ts` | Who calls an operation, and from which pages |
 | `fallback.ts` | Commands (commander chains) and exported functions, used only when nothing answers requests |
 | `areas.ts` | Which group each operation belongs to |
+| `ui.ts` | Component tree and modules of each page; the file card of `trace` |
 | `diagram.ts` | `trace --diagram`: a card as a Mermaid sequence diagram |
 | `query.ts`, `format.ts` | Lookups and the text of a card |
 | `types.ts` | `OperationMap`, `Operation`, `DataAccess`, `Guard` |
@@ -101,6 +102,13 @@ graph is too coarse for this, which showed up on large monorepos:
 
 It is still import-based. A shared provider can widen the list.
 
+## Pages and components
+
+`buildUiGraph()` stores `operations.ui`: the files each page starts from (its own and
+the SvelteKit or Next layouts above it) and the imports they reach. It reuses the
+barrel-resolved graph of caller linking, so one export of `components/index.ts` does
+not pull in the others. Snapshots without pages, and older ones, have no `ui`.
+
 ## Files and lines
 
 `files` lists every file whose code was walked for the operation, its own file
@@ -136,6 +144,9 @@ of a path, the names of a tRPC router, or the folders around a server action
 (`docs/generated-files.md` lists the rules). Nothing is inferred from file names or
 keywords, and AI is not involved, so the worst case is a plain name such as `other`
 or `actions`, not a wrong claim about what code belongs together.
+
+A site with at least two pages and at most 12 groups, none holding two operations,
+keeps one area per group instead of putting everything in `other`.
 
 `mergeKey()` cuts plurals and separators to compare words, and `commonest()` picks a
 spelling that occurs in the code, so the cut form is never shown.

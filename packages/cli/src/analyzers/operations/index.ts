@@ -126,7 +126,7 @@ export function buildOperationMap(input: OperationInput): OperationMap {
       return operation ? [[action.declaration, operation] as const] : [];
     })
   );
-  const imports = linkCallers({ operations, program, graph, actions, anchors, serverFiles });
+  const imports = linkCallers({ operations, program, graph, resolve, actions, anchors, serverFiles });
   for (const operation of operations) {
     operation.callers.sort(compareText);
     operation.screens.sort(compareScreens);

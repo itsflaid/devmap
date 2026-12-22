@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import { ts } from "ts-morph";
 import { walk } from "../detectors/astUtils.js";
-import { buildReverseGraph, isArchitectureSource, type FileGraph } from "../graph/index.js";
+import { buildReverseGraph, isArchitectureSource, type FileGraph, type ImportResolver } from "../graph/index.js";
 import { findClientCalls, matchRoute, type HttpCall } from "./clientCalls.js";
 import { isBrowserModule, isServerModule } from "./directives.js";
 import { declarationsOf } from "./resolve.js";
@@ -20,6 +20,7 @@ export type LinkInput = {
   operations: Operation[];
   program: SourceProgram;
   graph: FileGraph;
+  resolve: ImportResolver;
   /** Server action operations by the declaration that implements them. */
   actions: Map<ts.Node, Operation>;
   /** Page paths by the file that renders them. */
@@ -80,7 +81,7 @@ export function linkCallers(input: LinkInput): FileGraph {
     }
   }
 
-  const imports = declaringImports(program, graph);
+  const imports = declaringImports(program, graph, input.resolve);
   const reverse = buildReverseGraph(imports);
   const browserFiles = new Map<string, boolean>();
   const browser = (file: string) => {
@@ -163,7 +164,7 @@ function linkActions(
  * The import graph with each named import pointing at the file that declares the
  * name, so using one export of a barrel does not pull in all of them.
  */
-function declaringImports(program: SourceProgram, graph: FileGraph): FileGraph {
+function declaringImports(program: SourceProgram, graph: FileGraph, resolve: ImportResolver): FileGraph {
   const result: FileGraph = {};
 
   for (const [file, targets] of Object.entries(graph)) {
@@ -192,7 +193,13 @@ function declaringImports(program: SourceProgram, graph: FileGraph): FileGraph {
       ];
       for (const name of names) {
         const declarations = declarationsOf(name, program);
-        if (declarations.length === 0) whole.add(path);
+        if (declarations.length === 0) {
+          const element = name.parent;
+          const exported = ts.isImportSpecifier(element) ? (element.propertyName ?? element.name).text : undefined;
+          const component = exported === undefined ? null : reExportedDefault(module, path, exported, resolve);
+          if (component) files.add(component);
+          else whole.add(path);
+        }
         for (const declaration of declarations) files.add(program.pathOf(declaration));
       }
     }
@@ -250,4 +257,24 @@ function screensOf(
   }
 
   return [...screens];
+}
+
+/**
+ * `export { default as Hero } from "./Hero.svelte"`. The checker sees no default
+ * export in a component's script, so the barrel line is read directly.
+ */
+function reExportedDefault(
+  barrel: ts.SourceFile,
+  path: string,
+  name: string,
+  resolve: ImportResolver
+): string | null {
+  for (const statement of barrel.statements) {
+    if (!ts.isExportDeclaration(statement) || !statement.exportClause || !ts.isNamedExports(statement.exportClause)) continue;
+    const from = statement.moduleSpecifier;
+    const found = statement.exportClause.elements.some((element) =>
+      element.name.text === name && element.propertyName?.text === "default");
+    if (found && from && ts.isStringLiteral(from)) return resolve(path, from.text);
+  }
+  return null;
 }

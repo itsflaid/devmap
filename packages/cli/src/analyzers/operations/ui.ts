@@ -23,6 +23,7 @@ export type UiFile = {
 };
 
 const COMPONENT = /\.(?:svelte|vue|astro|tsx|jsx)$|\.component\.ts$/;
+const BARREL = /(?:^|\/)index\.[jt]s$/;
 const TREE_DEPTH = 3;
 
 export const isComponent = (file: string): boolean => COMPONENT.test(file);
@@ -76,8 +77,14 @@ export function componentTree(ui: UiGraph, page: string): UiNode[] {
   const roots = ui.pages[page] ?? [];
   const seen = new Set(roots);
   const nodes: UiNode[] = [];
+  // A barrel still here was imported whole, so its components sit at the importer's level.
+  const through = (file: string, barrels = new Set<string>()): string[] => (ui.imports[file] ?? []).flatMap((child) => {
+    if (!BARREL.test(child)) return [child];
+    if (barrels.has(child)) return [];
+    return through(child, barrels.add(child));
+  });
   const visit = (file: string, depth: number) => {
-    const children = (ui.imports[file] ?? []).filter((child) => isComponent(child) && !seen.has(child));
+    const children = [...new Set(through(file))].filter((child) => isComponent(child) && !seen.has(child));
     // Claimed before descending, so a direct import stays at its own level.
     for (const child of children) seen.add(child);
     for (const child of children) {

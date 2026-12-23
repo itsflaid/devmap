@@ -1,6 +1,12 @@
 # Progress DevMap
 
-Terakhir diperbarui: 2026-12-12
+Terakhir diperbarui: 2026-12-23
+
+## Update 2026-12-23 (rilis 0.12.0)
+
+- Branch `release/0.12.0`: versi 0.12.0 di `package.json` dan `server.json`, CHANGELOG `[Unreleased]` jadi `[0.12.0]`. Tag, GitHub Release dan `npm publish` dilakukan Fadil sendiri setelah merge.
+- Isi: card halaman mencantumkan komponen dan modulnya, `trace` menerima nama komponen atau file, situs kecil punya area per halaman (PR #166), serta perbaikan route Fastify dan Nest `forRoutes` (PR #165).
+- Uji nyata fitur UI baru di Portfolio (SvelteKit); proyek Next.js belum dicoba.
 
 ## Update 2026-12-12 (rilis 0.11.1)
 

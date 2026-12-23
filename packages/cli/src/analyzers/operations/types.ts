@@ -3,6 +3,7 @@
  * static analysis can point at. Absence of a fact is not proof of absence, so
  * every card also says where reading stopped (`gaps`).
  */
+import type { UiGraph } from "./ui.js";
 
 /** `command` is a CLI command; `export` a library function, listed only when nothing else was found. */
 export type OperationKind = "endpoint" | "procedure" | "page" | "action" | "command" | "export";
@@ -85,6 +86,8 @@ export type OperationMap = {
   notes: string[];
   /** What the map leaves out for a CLI or a library, such as which exports are listed. */
   limits?: string[];
+  /** What pages are made of; absent without pages and in older snapshots. */
+  ui?: UiGraph;
 };
 
 /** A command or an exported function is not asked by a client, so "no check found" says nothing about it. */

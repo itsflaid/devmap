@@ -1,6 +1,7 @@
 import type { FieldInfo } from "../analysis/extractors/types.js";
 import { RAW_SQL } from "./dataAccess.js";
 import { usesHelper, type ModelSummary, type ModelUsage, type ModelUse } from "./query.js";
+import { componentTree, pageModules, type UiFile } from "./ui.js";
 import { answersRequests, type DataAccess, type Operation, type OperationMap, type SharedHelper } from "./types.js";
 
 /** Compact text for terminals and agents: one fact per line, empty lines left out. */
@@ -8,9 +9,10 @@ import { answersRequests, type DataAccess, type Operation, type OperationMap, ty
 const LABEL_WIDTH = 9;
 const DATA_LIMIT = 12;
 const LIST_LIMIT = 6;
+const TREE_LIMIT = 40;
 
 export function formatOperations(map: OperationMap, operations: Operation[]): string {
-  const cards = operations.map(formatCard);
+  const cards = operations.map((operation) => formatCard(operation, map.ui));
   const helpers = map.shared.filter((helper) =>
     operations.some((operation) => usesHelper(operation, helper)));
   return [
@@ -20,7 +22,7 @@ export function formatOperations(map: OperationMap, operations: Operation[]): st
   ].join("\n\n");
 }
 
-export function formatCard(operation: Operation): string {
+export function formatCard(operation: Operation, ui?: OperationMap["ui"]): string {
   const lines = [operation.id];
   const add = (label: string, values: string[]) => {
     values.forEach((value, index) => {
@@ -48,8 +50,27 @@ export function formatCard(operation: Operation): string {
   inline("used by", operation.callers);
   inline("screens", operation.screens, 12);
   inline("uses api", operation.uses ?? [], 12);
+  if (ui && operation.kind === "page") {
+    add("uses", capped(componentTree(ui, operation.path)
+      .map((node) => `${"  ".repeat(node.depth - 1)}${node.file}`), TREE_LIMIT));
+    inline("modules", pageModules(ui, operation.path), 12);
+  }
   add("partial", operation.gaps);
 
+  return lines.join("\n");
+}
+
+export function formatUiFile(info: UiFile, calls: string[]): string {
+  const lines = [info.file];
+  const add = (label: string, values: string[]) => {
+    capped(values, 15).forEach((value, index) => {
+      lines.push(`  ${(index === 0 ? label : "").padEnd(LABEL_WIDTH + 1)}${value}`);
+    });
+  };
+  add("pages", info.pages);
+  add("used by", info.usedBy);
+  add("imports", info.imports);
+  add("calls api", calls);
   return lines.join("\n");
 }
 

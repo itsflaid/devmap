@@ -13,6 +13,7 @@ import { resolvePage } from "./pages.js";
 import { isProcedureRoute, resolveProcedure } from "./procedures.js";
 import { findServerActions } from "./serverActions.js";
 import { createSourceProgram } from "./sourceProgram.js";
+import { buildUiGraph } from "./ui.js";
 import type {
   DataAccess, Guard, Operation, OperationKind, OperationMap, ProjectCall, SharedHelper
 } from "./types.js";
@@ -125,7 +126,7 @@ export function buildOperationMap(input: OperationInput): OperationMap {
       return operation ? [[action.declaration, operation] as const] : [];
     })
   );
-  linkCallers({ operations, program, graph, actions, anchors, serverFiles });
+  const imports = linkCallers({ operations, program, graph, resolve, actions, anchors, serverFiles });
   for (const operation of operations) {
     operation.callers.sort(compareText);
     operation.screens.sort(compareScreens);
@@ -134,7 +135,14 @@ export function buildOperationMap(input: OperationInput): OperationMap {
 
   const shared = foldSharedHelpers(operations);
   assignAreas(operations);
-  return { operations, shared, notes: projectNotes(files), ...(limits.length > 0 ? { limits } : {}) };
+  const ui = buildUiGraph(anchors, imports, files.map((file) => file.path));
+  return {
+    operations,
+    shared,
+    notes: projectNotes(files),
+    ...(limits.length > 0 ? { limits } : {}),
+    ...(ui ? { ui } : {})
+  };
 }
 
 function describe(draft: Draft, collect: FactCollector): Operation {

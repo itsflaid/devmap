@@ -183,11 +183,12 @@ export function createDevmapServer(options: DevmapServerOptions): DevmapServer {
       description:
         "What one API route, page, tRPC procedure or server action does: its file and line, what checks access, "
         + "what it reads and writes (with the filter keys of each query), error codes, the UI files and pages that call it, "
-        + "and where static reading stopped. Call this before changing a route's behaviour. "
+        + "and where static reading stopped. A page also lists the components and modules it uses; "
+        + "a component or module (path or component name) lists the pages and files that use it. Call this before changing a route's behaviour. "
         + "\"no check found\" means none was seen, not that the route is public. Omit target to list operations.",
       inputSchema: {
         target: z.string().optional().describe(
-          "e.g. \"POST /api/users\", \"/api/users/:id\", \"post.create\", an action name, or a file path."
+          "e.g. \"POST /api/users\", \"/api/users/:id\", \"post.create\", an action name, a component name, or a file path."
         ),
         limit: z.number().int().min(1).max(200).optional().describe("Max cards for a target (default 5), or ids when listing (default 150)."),
         diagram: z.boolean().optional().describe("Also return each card as a Mermaid sequence diagram (order is drawn only where the code gives it).")

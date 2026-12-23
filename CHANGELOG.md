@@ -4,6 +4,14 @@ All notable changes to DevMap are documented in this file.
 
 ## [Unreleased]
 
+### Planned
+
+- Go, Java, C# and PHP (PSR-4) import resolution, after JS/TS is mature
+- Public benchmark results
+- Feedback-driven fixes from the `0.2.0` beta
+
+## [0.12.0] - 2026-12-23
+
 ### Added
 
 - A page card lists the components it uses as a tree (layouts included) and the modules it reaches,
@@ -27,12 +35,6 @@ All notable changes to DevMap are documented in this file.
 - Nest `consumer.apply(AuthMiddleware).forRoutes(...)` counts for the routes it names literally (a
   path, `{ path, method }` or the controller); a call with `.exclude(...)` is still left out
 - A chained route reports the line of its verb, not the line the chain starts on
-
-### Planned
-
-- Go, Java, C# and PHP (PSR-4) import resolution, after JS/TS is mature
-- Public benchmark results
-- Feedback-driven fixes from the `0.2.0` beta
 
 ## [0.11.1] - 2026-12-12
 
@@ -676,7 +678,8 @@ Initial early beta release.
 - Token-efficiency benchmarks are not yet published
 - External user feedback will be collected after the beta is published
 
-[Unreleased]: https://github.com/itsflaid/devmap/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/itsflaid/devmap/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/itsflaid/devmap/releases/tag/v0.12.0
 [0.11.1]: https://github.com/itsflaid/devmap/releases/tag/v0.11.1
 [0.11.0]: https://github.com/itsflaid/devmap/releases/tag/v0.11.0
 [0.10.0]: https://github.com/itsflaid/devmap/releases/tag/v0.10.0
